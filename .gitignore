@@ -1,0 +1,17 @@
+﻿.idea/
+
+# Secrets & environment files
+*service-account*.json
+firebase-adminsdk-*.json
+.env
+.env.local
+.env.*.local
+
+# Java / Maven
+backend/target/
+backend/.idea/
+*.iml
+
+# Node / React
+frontend/node_modules/
+frontend/dist/
