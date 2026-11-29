@@ -30,6 +30,8 @@ export default function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [inviteCode, setInviteCode] = useState("");
   const [validationError, setValidationError] = useState(null);
   const [info, setInfo] = useState(null);
@@ -311,20 +313,41 @@ export default function Login() {
                 <label htmlFor="password" className={labelClass}>
                   Password
                 </label>
-                <input
-                  id="password"
-                  type="password"
-                  autoComplete={isRegister ? "new-password" : "current-password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  disabled={submitting}
-                  placeholder={
-                    isRegister
-                      ? "At least 8 chars, with uppercase, lowercase, and a number"
-                      : "Enter your password"
-                  }
-                  className={inputClass}
-                />
+                <div className="relative mt-2">
+                  <input
+                    id="password"
+                    type={showPassword ? "text" : "password"}
+                    autoComplete={isRegister ? "new-password" : "current-password"}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    disabled={submitting}
+                    placeholder={
+                      isRegister
+                        ? "At least 8 chars, with uppercase, lowercase, and a number"
+                        : "Enter your password"
+                    }
+                    className={`${inputClass} !mt-0 pr-12`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((visible) => !visible)}
+                    disabled={submitting}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    aria-pressed={showPassword}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-petcare-heading/70 transition hover:bg-petcare-sage focus:outline-none focus:ring-2 focus:ring-petcare-secondary disabled:opacity-60"
+                  >
+                    <img
+                      src={
+                        showPassword
+                          ? "/images/login/vector_toggle_eye_on.png"
+                          : "/images/login/vector_toggle_eye_off.png"
+                      }
+                      alt=""
+                      aria-hidden="true"
+                      className="h-5 w-5 object-contain"
+                    />
+                  </button>
+                </div>
                 {isRegister && (
                   <p className="mt-2 text-xs text-petcare-heading/60">
                     At least 8 chars, with uppercase, lowercase, and a number
@@ -349,17 +372,38 @@ export default function Login() {
                   <label htmlFor="confirmPassword" className={labelClass}>
                     Confirm password
                   </label>
-                  <input
-                    id="confirmPassword"
-                    type="password"
-                    autoComplete="new-password"
-                    required
-                    value={confirmPassword}
-                    onChange={(event) => setConfirmPassword(event.target.value)}
-                    disabled={submitting}
-                    placeholder="Re-enter your password"
-                    className={inputClass}
-                  />
+                  <div className="relative mt-2">
+                    <input
+                      id="confirmPassword"
+                      type={showConfirmPassword ? "text" : "password"}
+                      autoComplete="new-password"
+                      required
+                      value={confirmPassword}
+                      onChange={(event) => setConfirmPassword(event.target.value)}
+                      disabled={submitting}
+                      placeholder="Re-enter your password"
+                      className={`${inputClass} !mt-0 pr-12`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmPassword((visible) => !visible)}
+                      disabled={submitting}
+                      aria-label={showConfirmPassword ? "Hide confirm password" : "Show confirm password"}
+                      aria-pressed={showConfirmPassword}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-petcare-heading/70 transition hover:bg-petcare-sage focus:outline-none focus:ring-2 focus:ring-petcare-secondary disabled:opacity-60"
+                    >
+                      <img
+                        src={
+                          showConfirmPassword
+                            ? "/images/login/vector_toggle_eye_on.png"
+                            : "/images/login/vector_toggle_eye_off.png"
+                        }
+                        alt=""
+                        aria-hidden="true"
+                        className="h-5 w-5 object-contain"
+                      />
+                    </button>
+                  </div>
                 </div>
               )}
 
