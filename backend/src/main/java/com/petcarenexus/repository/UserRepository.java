@@ -30,8 +30,8 @@ public class UserRepository {
     /**
      * Snapshot of a document in the {@code users} collection.
      */
-    public record UserDocument(String uid, String fullName, String email, UserRole role, String clinicId,
-                               String createdAt) {
+    public record UserDocument(String uid, String firstName, String lastName, String fullName, String email,
+                               UserRole role, String clinicId, String createdAt) {
     }
 
     public Optional<UserDocument> findByUid(String uid) {
@@ -42,11 +42,14 @@ public class UserRepository {
         return Optional.of(toUserDocument(uid, snapshot));
     }
 
-    public UserDocument createUserIfAbsent(String uid, String fullName, String email, UserRole role) {
+    public UserDocument createUserIfAbsent(String uid, String firstName, String lastName,
+                                           String email, UserRole role) {
         DocumentReference reference = document(uid);
 
         Map<String, Object> data = new HashMap<>();
-        data.put("fullName", fullName);
+        data.put("firstName", firstName);
+        data.put("lastName", lastName);
+        data.put("fullName", composeFullName(firstName, lastName));
         data.put("email", email);
         data.put("role", role.name());
         data.put("clinicId", null);
@@ -95,11 +98,19 @@ public class UserRepository {
 
         return new UserDocument(
                 uid,
+                snapshot.getString("firstName"),
+                snapshot.getString("lastName"),
                 snapshot.getString("fullName"),
                 snapshot.getString("email"),
                 parseRole(snapshot.getString("role")),
                 snapshot.getString("clinicId"),
                 createdAt);
+    }
+
+    private static String composeFullName(String firstName, String lastName) {
+        String first = firstName == null ? "" : firstName.trim();
+        String last = lastName == null ? "" : lastName.trim();
+        return (first + " " + last).trim();
     }
 
     private UserRole parseRole(String rawRole) {

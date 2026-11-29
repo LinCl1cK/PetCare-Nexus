@@ -1,5 +1,7 @@
 package com.petcarenexus.exception;
 
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -30,6 +32,17 @@ public class GlobalExceptionHandler {
         for (FieldError fieldError : ex.getBindingResult().getFieldErrors()) {
             String message = fieldError.getDefaultMessage() != null ? fieldError.getDefaultMessage() : "Invalid value";
             details.putIfAbsent(fieldError.getField(), message);
+        }
+        ApiError body = ApiError.of(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_ERROR",
+                "Request validation failed", details);
+        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(body);
+    }
+
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ResponseEntity<ApiError> handleConstraintViolation(ConstraintViolationException ex) {
+        Map<String, String> details = new LinkedHashMap<>();
+        for (ConstraintViolation<?> violation : ex.getConstraintViolations()) {
+            details.putIfAbsent(violation.getPropertyPath().toString(), violation.getMessage());
         }
         ApiError body = ApiError.of(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_ERROR",
                 "Request validation failed", details);

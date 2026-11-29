@@ -1,0 +1,83 @@
+Picked up JAVA_TOOL_OPTIONS: -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8
+[0.009s][warning][cds] The shared archive file was created by a different version or build of HotSpot
+[INFO] Scanning for projects...
+[INFO] Loaded 24675 auto-discovered prefixes for remote repository central (prefixes-central.txt)
+[INFO] 
+[INFO] ----------------------< com.petcarenexus:backend >----------------------
+[INFO] Building  0.0.1-SNAPSHOT
+[INFO]   from pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] >>> spring-boot:4.2.0:run (default-cli) > test-compile @ backend >>>
+[INFO] Loaded 24649 auto-discovered prefixes for remote repository google-maven-central-copy (prefixes-google-maven-central-copy.txt)
+[INFO] Loaded 24675 auto-discovered prefixes for remote repository maven-central (prefixes-maven-central.txt)
+[INFO] 
+[INFO] --- resources:3.5.0:resources (default-resources) @ backend ---
+[INFO] Copying 1 resource from src\main\resources to target\classes
+[INFO] Copying 1 resource from src\main\resources to target\classes
+[INFO] 
+[INFO] --- compiler:3.16.0:compile (default-compile) @ backend ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- resources:3.5.0:testResources (default-testResources) @ backend ---
+[INFO] skip non existing resourceDirectory C:\Users\Lorenz\Documents\petcare-nexus\backend\src\test\resources
+[INFO] 
+[INFO] --- compiler:3.16.0:testCompile (default-testCompile) @ backend ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] <<< spring-boot:4.2.0:run (default-cli) < test-compile @ backend <<<
+[INFO] 
+[INFO] 
+[INFO] --- spring-boot:4.2.0:run (default-cli) @ backend ---
+[INFO] Attaching agents: []
+Picked up JAVA_TOOL_OPTIONS: -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8
+[0.012s][warning][cds] The shared archive file was created by a different version or build of HotSpot
+
+  .   ____          _            __ _ _
+ /\\ / ___'_ __ _ _(_)_ __  __ _ \ \ \ \
+( ( )\___ | '_ | '_| | '_ \/ _` | \ \ \ \
+ \\/  ___)| |_)| | | | | || (_| |  ) ) ) )
+  '  |____| .__|_| |_|_| |_\__, | / / / /
+ =========|_|==============|___/=/_/_/_/
+
+ :: Spring Boot ::                (v4.2.0)
+
+2026-11-29T10:56:26.926+08:00  INFO 24296 --- [backend] [           main] com.petcarenexus.BackendApplication      : Starting BackendApplication using Java 21.0.12.1 with PID 24296 (C:\Users\Lorenz\Documents\petcare-nexus\backend\target\classes started by Lorenz in C:\Users\Lorenz\Documents\petcare-nexus\backend)
+2026-11-29T10:56:26.930+08:00  INFO 24296 --- [backend] [           main] com.petcarenexus.BackendApplication      : No active profile set, falling back to 1 default profile: "default"
+2026-11-29T10:56:27.813+08:00  INFO 24296 --- [backend] [           main] o.s.boot.tomcat.TomcatWebServer          : Tomcat initialized with port 8080 (http)
+2026-11-29T10:56:27.823+08:00  INFO 24296 --- [backend] [           main] o.apache.catalina.core.StandardService   : Starting service [Tomcat]
+2026-11-29T10:56:27.824+08:00  INFO 24296 --- [backend] [           main] o.apache.catalina.core.StandardEngine    : Starting Servlet engine: [Apache Tomcat/11.0.27]
+2026-11-29T10:56:27.879+08:00  INFO 24296 --- [backend] [           main] b.w.c.s.WebApplicationContextInitializer : Root WebApplicationContext: initialization completed in 896 ms
+2026-11-29T10:56:28.657+08:00  WARN 24296 --- [backend] [           main] ConfigServletWebServerApplicationContext : Exception encountered during context initialization - cancelling refresh attempt: org.springframework.beans.factory.UnsatisfiedDependencyException: Error creating bean with name 'adminClinicController' defined in file [C:\Users\Lorenz\Documents\petcare-nexus\backend\target\classes\com\petcarenexus\controller\AdminClinicController.class]: Unsatisfied dependency expressed through constructor parameter 0: Error creating bean with name 'clinicService' defined in file [C:\Users\Lorenz\Documents\petcare-nexus\backend\target\classes\com\petcarenexus\service\ClinicService.class]: Unsatisfied dependency expressed through constructor parameter 1: Error creating bean with name 'geocodingClient' defined in file [C:\Users\Lorenz\Documents\petcare-nexus\backend\target\classes\com\petcarenexus\integration\maps\GeocodingClient.class]: Unsatisfied dependency expressed through constructor parameter 0: Error creating bean with name 'restClient' defined in class path resource [com/petcarenexus/config/RestClientConfig.class]: Unsatisfied dependency expressed through method 'restClient' parameter 0: No qualifying bean of type 'org.springframework.web.client.RestClient$Builder' available: expected at least 1 bean which qualifies as autowire candidate. Dependency annotations: {}
+2026-11-29T10:56:28.660+08:00  INFO 24296 --- [backend] [           main] o.apache.catalina.core.StandardService   : Stopping service [Tomcat]
+2026-11-29T10:56:28.668+08:00  INFO 24296 --- [backend] [           main] .s.b.a.l.ConditionEvaluationReportLogger : 
+
+Error starting ApplicationContext. To display the condition evaluation report re-run your application with 'debug' enabled.
+2026-11-29T10:56:28.681+08:00 ERROR 24296 --- [backend] [           main] o.s.b.d.LoggingFailureAnalysisReporter   : 
+
+***************************
+APPLICATION FAILED TO START
+***************************
+
+Description:
+
+Parameter 0 of method restClient in com.petcarenexus.config.RestClientConfig required a bean of type 'org.springframework.web.client.RestClient$Builder' that could not be found.
+
+
+Action:
+
+Consider defining a bean of type 'org.springframework.web.client.RestClient$Builder' in your configuration.
+
+[INFO] ------------------------------------------------------------------------
+[ERROR] BUILD FAILURE
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  6.507 s
+[INFO] Finished at: 2026-11-29T10:56:29+08:00
+[INFO] ------------------------------------------------------------------------
+[ERROR] Failed to execute goal org.springframework.boot:spring-boot-maven-plugin:4.2.0:run (default-cli) on project backend: Process terminated with exit code: 1 -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+[ERROR] Re-run Maven using the -X switch to enable full debug logging.
+[ERROR] 
+[ERROR] For more information about the errors and possible solutions, please read the following articles:
+[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoExecutionException

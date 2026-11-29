@@ -50,9 +50,16 @@ public class FirebaseTokenFilter extends OncePerRequestFilter {
         FirebaseToken decodedToken;
         try {
             decodedToken = firebaseAuth.verifyIdToken(token);
-        } catch (FirebaseAuthException | IllegalArgumentException ex) {
-            // Never log the raw token; only the exception type.
-            logger.debug("Bearer token verification failed: " + ex.getClass().getSimpleName());
+        } catch (FirebaseAuthException ex) {
+            logger.warn("Bearer token verification failed: errorCode="
+                    + ex.getErrorCode() + ", message=" + ex.getMessage());
+            SecurityContextHolder.clearContext();
+            writeError(response, ApiError.of(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED",
+                    "Invalid or expired bearer token", null));
+            return;
+        } catch (IllegalArgumentException ex) {
+            logger.warn("Bearer token verification failed: errorCode=INVALID_ARGUMENT, message="
+                    + ex.getMessage());
             SecurityContextHolder.clearContext();
             writeError(response, ApiError.of(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED",
                     "Invalid or expired bearer token", null));

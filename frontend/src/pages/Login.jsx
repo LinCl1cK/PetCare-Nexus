@@ -1,9 +1,11 @@
 import { useState } from "react";
-import { Navigate, useLocation } from "react-router-dom";
+import { Navigate } from "react-router-dom";
 import { sendPasswordResetEmail } from "firebase/auth";
 import { AlertCircle, Check, Loader2 } from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
 import { auth } from "../services/firebase";
+import { validateInviteCode } from "../services/adminClinicApi";
+import { getApiError } from "../utils/apiErrors";
 import Navbar from "../components/Navbar";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -11,6 +13,8 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export default function Login() {
   const {
     firebaseUser,
+    role,
+    clinicId,
     loading,
     authError,
     loginWithEmail,
@@ -18,22 +22,39 @@ export default function Login() {
     loginWithGoogle,
     clearError,
   } = useAuth();
-  const location = useLocation();
 
   const [mode, setMode] = useState("signin");
   const [accountType, setAccountType] = useState("owner");
-  const [fullName, setFullName] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [inviteCode, setInviteCode] = useState("");
   const [validationError, setValidationError] = useState(null);
   const [info, setInfo] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
   const isRegister = mode === "register";
   const isAdminTab = accountType === "admin";
+  const authenticatedDestination =
+    role === "CLINIC_ADMIN"
+      ? clinicId
+        ? "/admin/clinic/settings"
+        : "/admin/clinic/setup"
+      : role === "OWNER"
+        ? "/dashboard"
+        : null;
 
-  if (!loading && firebaseUser) {
-    return <Navigate to={location.state?.from?.pathname || "/dashboard"} replace />;
+  const completingAdminRegistration = isRegister && isAdminTab && submitting;
+  if (
+    !loading &&
+    !authError &&
+    firebaseUser &&
+    authenticatedDestination &&
+    !completingAdminRegistration
+  ) {
+    return <Navigate to={authenticatedDestination} replace />;
   }
 
   const resetMessages = () => {
@@ -45,7 +66,7 @@ export default function Login() {
   const switchMode = (nextMode) => {
     if (nextMode === mode) return;
     setMode(nextMode);
-    if (nextMode === "register") setAccountType("owner");
+    setAccountType("owner");
     resetMessages();
   };
 
@@ -57,14 +78,27 @@ export default function Login() {
 
   const validate = () => {
     if (isRegister) {
-      const trimmedName = fullName.trim();
-      if (!trimmedName) return "Full name is required.";
-      if (trimmedName.length > 100) return "Full name must be 100 characters or fewer.";
+      if (!firstName.trim()) return "First name is required.";
+      if (firstName.trim().length > 50) return "First name must be 50 characters or fewer.";
+      if (!lastName.trim()) return "Last name is required.";
+      if (lastName.trim().length > 50) return "Last name must be 50 characters or fewer.";
     }
     if (!email.trim()) return "Email is required.";
     if (!EMAIL_PATTERN.test(email.trim())) return "Please enter a valid email address.";
     if (!password) return "Password is required.";
-    if (password.length < 6) return "Password must be at least 6 characters.";
+    if (isRegister) {
+      if (password.length < 8) return "Password must be at least 8 characters.";
+      if (!/[A-Z]/.test(password)) return "Password must include an uppercase letter.";
+      if (!/[a-z]/.test(password)) return "Password must include a lowercase letter.";
+      if (!/[0-9]/.test(password)) return "Password must include a number.";
+      if (!confirmPassword) return "Confirm password is required.";
+      if (password !== confirmPassword) return "Passwords do not match.";
+    } else if (password.length < 6) {
+      return "Password must be at least 6 characters.";
+    }
+    if (isRegister && isAdminTab && !inviteCode.trim()) {
+      return "Clinic invite code is required.";
+    }
     return null;
   };
 
@@ -79,12 +113,29 @@ export default function Login() {
     setSubmitting(true);
     try {
       if (isRegister) {
-        await registerWithEmail(fullName.trim(), email.trim(), password);
+        if (isAdminTab) await validateInviteCode(inviteCode.trim());
+        const account = await registerWithEmail(
+          firstName.trim(),
+          lastName.trim(),
+          email.trim(),
+          password,
+          isAdminTab ? inviteCode.trim() : null
+        );
+        setMode("signin");
+        setAccountType("owner");
+        setEmail(account.email);
+        setPassword("");
+        setConfirmPassword("");
+        setInviteCode("");
+        setValidationError(null);
+        setInfo("Account created! Please log in with your credentials to continue.");
       } else {
         await loginWithEmail(email.trim(), password);
       }
-    } catch {
-      // authError is set by the context and rendered in the banner below.
+    } catch (error) {
+      if (isRegister && (error?.apiError || error?.response)) {
+        setValidationError(getApiError(error).message);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -148,7 +199,7 @@ export default function Login() {
                 : "Log in to care for the ones you love."}
             </p>
 
-            {!isRegister && (
+            {isRegister && (
               <div
                 className="mt-6 grid grid-cols-2 gap-1 rounded-lg border border-petcare-border bg-petcare-canvas p-1"
                 role="tablist"
@@ -202,22 +253,42 @@ export default function Login() {
 
             <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-5">
               {isRegister && (
-                <div>
-                  <label htmlFor="fullName" className={labelClass}>
-                    Full name
-                  </label>
-                  <input
-                    id="fullName"
-                    type="text"
-                    autoComplete="name"
-                    maxLength={100}
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    disabled={submitting}
-                    placeholder="Alex Santos"
-                    className={inputClass}
-                  />
-                </div>
+                <>
+                  <div>
+                    <label htmlFor="firstName" className={labelClass}>
+                      First name
+                    </label>
+                    <input
+                      id="firstName"
+                      type="text"
+                      autoComplete="given-name"
+                      maxLength={50}
+                      required
+                      value={firstName}
+                      onChange={(event) => setFirstName(event.target.value)}
+                      disabled={submitting}
+                      placeholder="Alex"
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="lastName" className={labelClass}>
+                      Last name
+                    </label>
+                    <input
+                      id="lastName"
+                      type="text"
+                      autoComplete="family-name"
+                      maxLength={50}
+                      required
+                      value={lastName}
+                      onChange={(event) => setLastName(event.target.value)}
+                      disabled={submitting}
+                      placeholder="Santos"
+                      className={inputClass}
+                    />
+                  </div>
+                </>
               )}
 
               <div>
@@ -247,9 +318,18 @@ export default function Login() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   disabled={submitting}
-                  placeholder={isRegister ? "At least 6 characters" : "Enter your password"}
+                  placeholder={
+                    isRegister
+                      ? "At least 8 chars, with uppercase, lowercase, and a number"
+                      : "Enter your password"
+                  }
                   className={inputClass}
                 />
+                {isRegister && (
+                  <p className="mt-2 text-xs text-petcare-heading/60">
+                    At least 8 chars, with uppercase, lowercase, and a number
+                  </p>
+                )}
                 {!isRegister && (
                   <div className="mt-3 text-right">
                     <button
@@ -264,6 +344,46 @@ export default function Login() {
                 )}
               </div>
 
+              {isRegister && (
+                <div>
+                  <label htmlFor="confirmPassword" className={labelClass}>
+                    Confirm password
+                  </label>
+                  <input
+                    id="confirmPassword"
+                    type="password"
+                    autoComplete="new-password"
+                    required
+                    value={confirmPassword}
+                    onChange={(event) => setConfirmPassword(event.target.value)}
+                    disabled={submitting}
+                    placeholder="Re-enter your password"
+                    className={inputClass}
+                  />
+                </div>
+              )}
+
+              {isRegister && isAdminTab && (
+                <div>
+                  <label htmlFor="inviteCode" className={labelClass}>
+                    Clinic Invite Code
+                  </label>
+                  <input
+                    id="inviteCode"
+                    type="text"
+                    required
+                    autoComplete="off"
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                    value={inviteCode}
+                    onChange={(event) => setInviteCode(event.target.value)}
+                    disabled={submitting}
+                    placeholder="Enter your clinic invite code"
+                    className={inputClass}
+                  />
+                </div>
+              )}
+
               <button
                 type="submit"
                 disabled={submitting}
@@ -274,8 +394,9 @@ export default function Login() {
               </button>
             </form>
 
-            {!isAdminTab && (
-              <>
+            <>
+              {(!isRegister || !isAdminTab) && (
+                <>
                 <div className="my-5 flex items-center gap-3">
                   <div className="h-px flex-1 bg-petcare-border" />
                   <span className="text-xs uppercase tracking-wide text-petcare-heading/50">
@@ -309,34 +430,35 @@ export default function Login() {
                   </svg>
                   Continue with Google
                 </button>
+                </>
+              )}
 
-                <p className="mt-6 text-center text-sm text-petcare-secondary">
-                  {isRegister ? (
-                    <>
-                      Already have an account?{" "}
-                      <button
-                        type="button"
-                        onClick={() => switchMode("signin")}
-                        className="font-medium hover:underline"
-                      >
-                        Log In
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      New to PetCare Nexus?{" "}
-                      <button
-                        type="button"
-                        onClick={() => switchMode("register")}
-                        className="font-medium hover:underline"
-                      >
-                        Register
-                      </button>
-                    </>
-                  )}
-                </p>
-              </>
-            )}
+              <p className="mt-6 text-center text-sm text-petcare-secondary">
+                {isRegister ? (
+                  <>
+                    Already have an account?{" "}
+                    <button
+                      type="button"
+                      onClick={() => switchMode("signin")}
+                      className="font-medium hover:underline"
+                    >
+                      Log In
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    New to PetCare Nexus?{" "}
+                    <button
+                      type="button"
+                      onClick={() => switchMode("register")}
+                      className="font-medium hover:underline"
+                    >
+                      Register
+                    </button>
+                  </>
+                )}
+              </p>
+            </>
 
             <p className="mt-6 text-center text-xs text-petcare-heading/60">
               Your pets, appointments, and records — together.

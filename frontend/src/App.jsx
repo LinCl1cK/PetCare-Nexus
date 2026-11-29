@@ -1,9 +1,15 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router-dom";
 import { ShieldCheck } from "lucide-react";
 import { AuthProvider } from "./context/AuthContext";
+import { useAuth } from "./hooks/useAuth";
 import ProtectedRoute from "./components/ProtectedRoute";
-import Login from "./pages/Login";
-import Dashboard from "./pages/Dashboard";
+
+const Login = lazy(() => import("./pages/Login"));
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const MyPets = lazy(() => import("./pages/MyPets"));
+const AdminClinicSetup = lazy(() => import("./pages/AdminClinicSetup"));
+const AdminClinicSettings = lazy(() => import("./pages/AdminClinicSettings"));
 
 function AdminVerify() {
   return (
@@ -27,31 +33,72 @@ function AdminVerify() {
   );
 }
 
+/** /dashboard is the owner home; clinic admins land on their clinic workspace instead. */
+function DashboardRoute() {
+  const { role, clinicId } = useAuth();
+  if (role === "CLINIC_ADMIN") {
+    return <Navigate to={clinicId ? "/admin/clinic/settings" : "/admin/clinic/setup"} replace />;
+  }
+  return <Dashboard />;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <Routes>
-          <Route path="/login" element={<Login />} />
-          <Route
-            path="/dashboard"
-            element={
-              <ProtectedRoute>
-                <Dashboard />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/verify"
-            element={
-              <ProtectedRoute allowedRoles={["CLINIC_ADMIN"]}>
-                <AdminVerify />
-              </ProtectedRoute>
-            }
-          />
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
-          <Route path="*" element={<Navigate to="/dashboard" replace />} />
-        </Routes>
+        <Suspense
+          fallback={
+            <div className="flex min-h-screen items-center justify-center bg-petcare-canvas text-petcare-heading">
+              Loading...
+            </div>
+          }
+        >
+          <Routes>
+            <Route path="/login" element={<Login />} />
+            <Route
+              path="/dashboard"
+              element={
+                <ProtectedRoute>
+                  <DashboardRoute />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/pets"
+              element={
+                <ProtectedRoute allowedRoles={["OWNER"]}>
+                  <MyPets />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/clinic/setup"
+              element={
+                <ProtectedRoute allowedRoles={["CLINIC_ADMIN"]}>
+                  <AdminClinicSetup />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/clinic/settings"
+              element={
+                <ProtectedRoute allowedRoles={["CLINIC_ADMIN"]}>
+                  <AdminClinicSettings />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/verify"
+              element={
+                <ProtectedRoute allowedRoles={["CLINIC_ADMIN"]}>
+                  <AdminVerify />
+                </ProtectedRoute>
+              }
+            />
+            <Route path="/" element={<Navigate to="/dashboard" replace />} />
+            <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          </Routes>
+        </Suspense>
       </AuthProvider>
     </BrowserRouter>
   );

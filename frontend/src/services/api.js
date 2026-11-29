@@ -6,10 +6,13 @@ const api = axios.create({
 });
 
 api.interceptors.request.use(async (config) => {
+  await auth.authStateReady();
+  config.headers = config.headers || {};
   if (auth.currentUser) {
     const token = await auth.currentUser.getIdToken();
-    config.headers = config.headers || {};
     config.headers.Authorization = `Bearer ${token}`;
+  } else {
+    delete config.headers.Authorization;
   }
   return config;
 });

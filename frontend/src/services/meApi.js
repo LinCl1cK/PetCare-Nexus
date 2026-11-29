@@ -1,7 +1,11 @@
 import api from "./api";
 
-export async function bootstrapProfile(fullName) {
-  const res = await api.post("/api/me/bootstrap", fullName ? { fullName } : {});
+export async function bootstrapProfile({ firstName, lastName, email } = {}) {
+  const payload = {};
+  if (firstName) payload.firstName = firstName;
+  if (lastName) payload.lastName = lastName;
+  if (email) payload.email = email;
+  const res = await api.post("/api/me/bootstrap", payload);
   return res.data;
 }
 

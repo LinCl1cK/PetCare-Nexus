@@ -1,4 +1,4 @@
-import { createContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
@@ -9,8 +9,8 @@ import {
 } from "firebase/auth";
 import { auth, googleProvider } from "../services/firebase";
 import { bootstrapProfile } from "../services/meApi";
-
-export const AuthContext = createContext(null);
+import { claimClinicAdmin } from "../services/adminClinicApi";
+import { AuthContext } from "./AuthContextValue";
 
 function extractErrorMessage(error) {
   if (error?.apiError?.message) return error.apiError.message;
@@ -39,6 +39,11 @@ function extractErrorMessage(error) {
   return error?.message || "Something went wrong. Please try again.";
 }
 
+function splitDisplayName(displayName) {
+  const [firstName = "", ...lastNameParts] = (displayName || "").trim().split(/\s+/);
+  return { firstName, lastName: lastNameParts.join(" ") };
+}
+
 export function AuthProvider({ children }) {
   const [firebaseUser, setFirebaseUser] = useState(null);
   const [profile, setProfile] = useState(null);
@@ -47,104 +52,47 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState(null);
 
-  const pendingFullNameRef = useRef(null);
+  const pendingNamesRef = useRef(null);
+  const profileSyncsRef = useRef(new Map());
+  const isRegisteringRef = useRef(false);
 
-  useEffect(() => {
-    let cancelled = false;
+  const clearAuthenticatedState = useCallback(() => {
+    setFirebaseUser(null);
+    setProfile(null);
+    setRole(null);
+    setClinicId(null);
+    setLoading(false);
+  }, []);
 
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      if (!user) {
-        if (cancelled) return;
-        setFirebaseUser(null);
-        setProfile(null);
-        setRole(null);
-        setClinicId(null);
-        setLoading(false);
-        return;
-      }
-
+  const signOutAfterFailure = useCallback(
+    async (error) => {
       try {
-        const nameToSend = pendingFullNameRef.current || user.displayName || undefined;
-        const data = await bootstrapProfile(nameToSend);
-
-        let tokenResult = await user.getIdTokenResult();
-        if (
-          tokenResult.claims.role !== data.role ||
-          (tokenResult.claims.clinicId ?? null) !== (data.clinicId ?? null)
-        ) {
-          await user.getIdToken(true);
-          tokenResult = await user.getIdTokenResult();
-        }
-
-        if (cancelled) return;
-        pendingFullNameRef.current = null;
-        setFirebaseUser(user);
-        setProfile(data);
-        setRole(tokenResult.claims.role ?? data.role ?? null);
-        setClinicId(tokenResult.claims.clinicId ?? data.clinicId ?? null);
-        setLoading(false);
-      } catch (error) {
-        if (cancelled) return;
-        setAuthError(extractErrorMessage(error));
-        setFirebaseUser(user);
-        setProfile(null);
-        setRole(null);
-        setClinicId(null);
-        setLoading(false);
+        await signOut(auth);
+      } catch (signOutError) {
+        setAuthError(
+          `${extractErrorMessage(error)} Sign-out also failed: ${extractErrorMessage(signOutError)}`
+        );
+      } finally {
+        pendingNamesRef.current = null;
+        profileSyncsRef.current.clear();
+        clearAuthenticatedState();
       }
-    });
+      setAuthError((current) => current || extractErrorMessage(error));
+    },
+    [clearAuthenticatedState]
+  );
 
-    return () => {
-      cancelled = true;
-      unsubscribe();
-    };
-  }, []);
+  const syncUserProfile = useCallback((user) => {
+    const pending = profileSyncsRef.current.get(user.uid);
+    if (pending) return pending;
 
-  const loginWithEmail = useCallback(async (email, password) => {
-    setAuthError(null);
-    try {
-      const cred = await signInWithEmailAndPassword(auth, email, password);
-      return cred.user;
-    } catch (error) {
-      setAuthError(extractErrorMessage(error));
-      throw error;
-    }
-  }, []);
-
-  const registerWithEmail = useCallback(async (fullName, email, password) => {
-    setAuthError(null);
-    pendingFullNameRef.current = fullName || null;
-    try {
-      const cred = await createUserWithEmailAndPassword(auth, email, password);
-      if (fullName) {
-        await updateProfile(cred.user, { displayName: fullName });
-      }
-      return cred.user;
-    } catch (error) {
-      pendingFullNameRef.current = null;
-      setAuthError(extractErrorMessage(error));
-      throw error;
-    }
-  }, []);
-
-  const loginWithGoogle = useCallback(async () => {
-    setAuthError(null);
-    try {
-      const cred = await signInWithPopup(auth, googleProvider);
-      return cred.user;
-    } catch (error) {
-      setAuthError(extractErrorMessage(error));
-      throw error;
-    }
-  }, []);
-
-  const refreshClaims = useCallback(async () => {
-    const user = auth.currentUser;
-    if (!user) {
-      return { role: null, clinicId: null, profile: null };
-    }
-    try {
-      const data = await bootstrapProfile();
+    const sync = (async () => {
+      const names = pendingNamesRef.current || splitDisplayName(user.displayName);
+      const data = await bootstrapProfile({
+        firstName: names.firstName,
+        lastName: names.lastName,
+        email: user.email,
+      });
       let tokenResult = await user.getIdTokenResult();
       if (
         tokenResult.claims.role !== data.role ||
@@ -153,20 +101,168 @@ export function AuthProvider({ children }) {
         await user.getIdToken(true);
         tokenResult = await user.getIdTokenResult();
       }
-      const nextRole = tokenResult.claims.role ?? data.role ?? null;
-      const nextClinicId = tokenResult.claims.clinicId ?? data.clinicId ?? null;
 
+      if (auth.currentUser?.uid !== user.uid) return null;
+      pendingNamesRef.current = null;
       setFirebaseUser(user);
       setProfile(data);
-      setRole(nextRole);
-      setClinicId(nextClinicId);
+      setRole(tokenResult.claims.role ?? data.role ?? null);
+      setClinicId(tokenResult.claims.clinicId ?? data.clinicId ?? null);
+      setAuthError(null);
+      setLoading(false);
+      return { data, role: tokenResult.claims.role ?? data.role ?? null };
+    })();
 
-      return { role: nextRole, clinicId: nextClinicId, profile: data };
+    profileSyncsRef.current.set(user.uid, sync);
+    return sync.finally(() => {
+      if (profileSyncsRef.current.get(user.uid) === sync) {
+        profileSyncsRef.current.delete(user.uid);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (isRegisteringRef.current) return;
+      if (!user) {
+        pendingNamesRef.current = null;
+        if (active) clearAuthenticatedState();
+        return;
+      }
+
+      setLoading(true);
+      try {
+        await syncUserProfile(user);
+      } catch (error) {
+        if (!active || auth.currentUser?.uid !== user.uid) return;
+        await signOutAfterFailure(error);
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [clearAuthenticatedState, signOutAfterFailure, syncUserProfile]);
+
+  const loginWithEmail = useCallback(async (email, password) => {
+    setAuthError(null);
+    setLoading(true);
+    let user = null;
+    try {
+      const cred = await signInWithEmailAndPassword(auth, email, password);
+      user = cred.user;
+      const result = await syncUserProfile(user);
+      if (!result) throw new Error("Authentication ended before profile sync completed.");
+      return user;
     } catch (error) {
-      setAuthError(extractErrorMessage(error));
+      if (user && auth.currentUser?.uid === user.uid) {
+        await signOutAfterFailure(error);
+      } else {
+        setAuthError(extractErrorMessage(error));
+        setLoading(false);
+      }
       throw error;
     }
-  }, []);
+  }, [signOutAfterFailure, syncUserProfile]);
+
+  const registerWithEmail = useCallback(
+    async (firstName, lastName, email, password, inviteCode = null) => {
+      setAuthError(null);
+      isRegisteringRef.current = true;
+      setLoading(true);
+      let registrationError = null;
+      let signOutError = null;
+      let result = null;
+
+      try {
+        const cred = await createUserWithEmailAndPassword(auth, email, password);
+        const names = {
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
+        };
+        await updateProfile(cred.user, {
+          displayName: `${names.firstName} ${names.lastName}`.trim(),
+        });
+        await bootstrapProfile({ firstName: names.firstName, lastName: names.lastName, email });
+        if (inviteCode) await claimClinicAdmin(inviteCode);
+        result = { email };
+      } catch (error) {
+        registrationError = error;
+      } finally {
+        try {
+          await signOut(auth);
+        } catch (error) {
+          signOutError = error;
+        } finally {
+          pendingNamesRef.current = null;
+          profileSyncsRef.current.clear();
+          setFirebaseUser(null);
+          setProfile(null);
+          setRole(null);
+          setClinicId(null);
+          setLoading(false);
+          isRegisteringRef.current = false;
+        }
+      }
+
+      if (registrationError || signOutError) {
+        const error = registrationError || signOutError;
+        const message = extractErrorMessage(error);
+        setAuthError(
+          signOutError && registrationError
+            ? `${message} Sign-out also failed: ${extractErrorMessage(signOutError)}`
+            : message
+        );
+        throw error;
+      }
+
+      return result;
+    },
+    []
+  );
+
+  const loginWithGoogle = useCallback(async () => {
+    setAuthError(null);
+    setLoading(true);
+    let user = null;
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      user = cred.user;
+      const result = await syncUserProfile(user);
+      if (!result) throw new Error("Authentication ended before profile sync completed.");
+      return user;
+    } catch (error) {
+      if (user && auth.currentUser?.uid === user.uid) {
+        await signOutAfterFailure(error);
+      } else {
+        setAuthError(extractErrorMessage(error));
+        setLoading(false);
+      }
+      throw error;
+    }
+  }, [signOutAfterFailure, syncUserProfile]);
+
+  const refreshClaims = useCallback(async () => {
+    const user = auth.currentUser;
+    if (!user) {
+      return { role: null, clinicId: null, profile: null };
+    }
+    try {
+      const result = await syncUserProfile(user);
+      if (!result) throw new Error("Authentication ended before profile sync completed.");
+      return {
+        role: result.role,
+        clinicId: result.data.clinicId ?? null,
+        profile: result.data,
+      };
+    } catch (error) {
+      if (auth.currentUser?.uid === user.uid) await signOutAfterFailure(error);
+      throw error;
+    }
+  }, [signOutAfterFailure, syncUserProfile]);
 
   const logout = useCallback(async () => {
     setAuthError(null);
@@ -175,8 +271,12 @@ export function AuthProvider({ children }) {
     } catch (error) {
       setAuthError(extractErrorMessage(error));
       throw error;
+    } finally {
+      pendingNamesRef.current = null;
+      profileSyncsRef.current.clear();
+      clearAuthenticatedState();
     }
-  }, []);
+  }, [clearAuthenticatedState]);
 
   const clearError = useCallback(() => {
     setAuthError(null);

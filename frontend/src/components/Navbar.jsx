@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, NavLink } from "react-router-dom";
 import { ChevronDown, LogOut, Menu, PawPrint, X } from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
 
@@ -40,8 +40,36 @@ function PublicAction({ label, onClick, className }) {
   );
 }
 
+function NavItem({ to, children, mobile = false, onClick }) {
+  return (
+    <NavLink
+      to={to}
+      end
+      onClick={onClick}
+      className={({ isActive }) =>
+        `rounded-lg text-sm font-medium text-white transition ${
+          mobile ? "px-3 py-3" : "px-4 py-2"
+        } ${isActive ? "bg-petcare-secondary/50" : "hover:bg-petcare-secondary/30"}`
+      }
+    >
+      {children}
+    </NavLink>
+  );
+}
+
+function getRoleLinks(role, clinicId) {
+  if (role === "CLINIC_ADMIN") {
+    return clinicId
+      ? [{ to: "/admin/clinic/settings", label: "Clinic settings" }]
+      : [{ to: "/admin/clinic/setup", label: "Clinic setup" }];
+  }
+  const links = [{ to: "/dashboard", label: "My dashboard" }];
+  if (role === "OWNER") links.push({ to: "/pets", label: "My pets" });
+  return links;
+}
+
 export default function Navbar({ onLoginClick, onRegisterClick }) {
-  const { firebaseUser, role, logout } = useAuth();
+  const { firebaseUser, role, clinicId, logout } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -74,6 +102,7 @@ export default function Navbar({ onLoginClick, onRegisterClick }) {
     }
   };
 
+  const roleLinks = getRoleLinks(role, clinicId);
   const workspaceLabel = role === "CLINIC_ADMIN" ? "Clinic workspace" : "Owner workspace";
 
   if (!firebaseUser) {
@@ -111,12 +140,11 @@ export default function Navbar({ onLoginClick, onRegisterClick }) {
         <nav className="ml-6 hidden items-center gap-2 md:ml-10 md:flex lg:ml-16">
           <ComingSoonItem label="Find a clinic" className="px-4 py-2" />
           <ComingSoonItem label="AI tele-triage" className="px-4 py-2" />
-          <Link
-            to="/dashboard"
-            className="rounded-lg bg-petcare-secondary/50 px-4 py-2 text-sm font-medium text-white"
-          >
-            My dashboard
-          </Link>
+          {roleLinks.map((item) => (
+            <NavItem key={item.to} to={item.to}>
+              {item.label}
+            </NavItem>
+          ))}
         </nav>
 
         <div ref={menuRef} className="relative ml-auto hidden md:block">
@@ -141,6 +169,23 @@ export default function Navbar({ onLoginClick, onRegisterClick }) {
               <p className="truncate px-3 py-2 text-xs text-petcare-heading/60">
                 {firebaseUser.email}
               </p>
+              {roleLinks.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  role="menuitem"
+                  onClick={() => setMenuOpen(false)}
+                  className={({ isActive }) =>
+                    `block rounded-lg px-3 py-2 text-sm font-medium transition ${
+                      isActive
+                        ? "bg-petcare-sage text-petcare-heading"
+                        : "text-petcare-heading hover:bg-petcare-sage"
+                    }`
+                  }
+                >
+                  {item.label}
+                </NavLink>
+              ))}
               <button
                 type="button"
                 role="menuitem"
@@ -171,13 +216,11 @@ export default function Navbar({ onLoginClick, onRegisterClick }) {
           <div className="flex flex-col gap-1">
             <ComingSoonItem label="Find a clinic" className="rounded-lg px-3 py-3" />
             <ComingSoonItem label="AI tele-triage" className="rounded-lg px-3 py-3" />
-            <Link
-              to="/dashboard"
-              onClick={() => setMobileOpen(false)}
-              className="rounded-lg bg-petcare-secondary/50 px-3 py-3 text-sm font-medium text-white"
-            >
-              My dashboard
-            </Link>
+            {roleLinks.map((item) => (
+              <NavItem key={item.to} to={item.to} mobile onClick={() => setMobileOpen(false)}>
+                {item.label}
+              </NavItem>
+            ))}
             <p className="mt-3 px-3 text-xs text-white/70">
               {workspaceLabel} · {firebaseUser.email}
             </p>

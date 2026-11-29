@@ -5,7 +5,10 @@
 *firebase-adminsdk*.json
 .env
 .env.local
+.env.*
 .env.*.local
+*.local
+application-local.properties
 
 # Java / Maven
 backend/target/

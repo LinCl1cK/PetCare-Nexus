@@ -26,7 +26,7 @@ public class MeController {
     public ResponseEntity<BootstrapResponse> bootstrap(
             @AuthenticationPrincipal AuthUser authUser,
             @Valid @RequestBody(required = false) BootstrapRequest request) {
-        BootstrapResponse response = meService.bootstrap(authUser, request != null ? request.fullName() : null);
+        BootstrapResponse response = meService.bootstrap(authUser, request);
         return ResponseEntity.ok(response);
     }
 }

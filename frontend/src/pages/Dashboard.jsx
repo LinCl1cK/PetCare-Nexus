@@ -1,17 +1,15 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Activity,
   AlertTriangle,
   ArrowRight,
-  Cat,
   Check,
   CheckCircle2,
   Clock,
   CreditCard,
   Loader2,
   LogOut,
-  PawPrint,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -19,10 +17,16 @@ import {
 } from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
 import { pingAdmin } from "../services/meApi";
+import { getPets } from "../services/petApi";
+import { getApiError } from "../utils/apiErrors";
 import Navbar from "../components/Navbar";
+import PetAvatar from "../components/pets/PetAvatar";
+import PetFormModal from "../components/pets/PetFormModal";
+import PetProfileModal from "../components/pets/PetProfileModal";
+import { formatAge } from "../components/pets/petUtils";
 
-// Sample data for the owner dashboard layout. Replace with API data as the
-// pets, appointments, triage and payments endpoints become available.
+// Sample data for the owner dashboard layout. Pets are loaded from the API; replace the rest
+// as the appointments, triage and payments endpoints become available.
 const SAMPLE_APPOINTMENTS = [
   {
     id: "apt-1",
@@ -44,11 +48,6 @@ const SAMPLE_APPOINTMENTS = [
     payment: "₱450 · Paid via card",
     status: "Confirmed",
   },
-];
-
-const SAMPLE_PETS = [
-  { id: "pet-1", name: "Milo", details: "Golden retriever · 3 years", species: "dog" },
-  { id: "pet-2", name: "Luna", details: "Domestic shorthair · 2 years", species: "cat" },
 ];
 
 const SAMPLE_TRIAGE = [
@@ -120,9 +119,58 @@ export default function Dashboard() {
   const [pingResult, setPingResult] = useState(null);
   const [signingOut, setSigningOut] = useState(false);
 
+  const [pets, setPets] = useState([]);
+  const [petsStatus, setPetsStatus] = useState("loading");
+  const [petsError, setPetsError] = useState("");
+  const [petModal, setPetModal] = useState(null); // { type: "view" | "edit", pet }
+
+  const loadPets = useCallback(async () => {
+    setPetsStatus("loading");
+    setPetsError("");
+    try {
+      const data = await getPets();
+      setPets(Array.isArray(data) ? data : []);
+      setPetsStatus("ready");
+    } catch (error) {
+      setPetsError(getApiError(error).message);
+      setPetsStatus("error");
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    getPets()
+      .then((data) => {
+        if (!active) return;
+        setPets(Array.isArray(data) ? data : []);
+        setPetsStatus("ready");
+      })
+      .catch((error) => {
+        if (!active) return;
+        setPetsError(getApiError(error).message);
+        setPetsStatus("error");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const retryLoadPets = () => {
+    loadPets();
+  };
+
+  const handlePetSaved = async (saved) => {
+    const wasCreated = petModal?.type === "create";
+    setNotice(wasCreated ? `${saved.name} was added to your pets.` : `${saved.name}’s profile was updated.`);
+    setPetModal(null);
+    await loadPets();
+  };
+
   const displayName =
-    profile?.fullName || firebaseUser?.displayName || firebaseUser?.email?.split("@")[0] || "";
-  const firstName = displayName.trim().split(/\s+/)[0];
+    firebaseUser?.displayName?.trim().split(/\s+/)[0] ||
+    firebaseUser?.email?.split("@")[0] ||
+    "";
+  const firstName = profile?.firstName || displayName;
   const greeting = greetingForHour(new Date().getHours());
 
   const showComingSoon = (feature) => {
@@ -247,7 +295,7 @@ export default function Dashboard() {
 
         <div className="mt-6 grid grid-cols-3 gap-3 md:mt-8 md:gap-6">
           <StatCard
-            value={pad(SAMPLE_PETS.length)}
+            value={petsStatus === "ready" ? pad(pets.length) : "–"}
             shortLabel="My pets"
             title="Your pets"
             description="Healthy routines, happy companions"
@@ -317,51 +365,103 @@ export default function Dashboard() {
           </section>
 
           <section aria-labelledby="pets-heading">
-            <SectionHeading>
-              <span id="pets-heading">Your pets</span>
-            </SectionHeading>
-            <div className="space-y-4">
-              {SAMPLE_PETS.map((pet) => (
-                <article
-                  key={pet.id}
-                  className="rounded-xl border border-petcare-border bg-petcare-card p-5"
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <h2
+                id="pets-heading"
+                className="text-xl font-semibold text-petcare-heading md:text-2xl"
+              >
+                Your pets
+              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  to="/pets"
+                  className="rounded-lg px-3 py-2 text-sm font-semibold text-petcare-secondary hover:bg-petcare-sage"
                 >
-                  <div className="flex items-center gap-4">
-                    <div
-                      className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-lg ${
-                        pet.species === "cat" ? "bg-amber-50" : "bg-petcare-sage"
-                      }`}
-                    >
-                      {pet.species === "cat" ? (
-                        <Cat className="h-6 w-6 text-amber-700" aria-hidden="true" />
-                      ) : (
-                        <PawPrint className="h-6 w-6 text-petcare-secondary" aria-hidden="true" />
+                  View all pets
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setPetModal({ type: "create" })}
+                  className={`${btnPrimary} !px-3 !py-2`}
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  Add a pet
+                </button>
+              </div>
+            </div>
+
+            {petsStatus === "loading" && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex items-center gap-3 rounded-xl border border-petcare-border bg-petcare-card p-5 text-sm text-petcare-heading/70"
+              >
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                Loading your pets...
+              </div>
+            )}
+
+            {petsStatus === "error" && (
+              <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">
+                <p className="font-semibold">We couldn’t load your pets.</p>
+                <p className="mt-1 text-red-700">{petsError}</p>
+                <button type="button" onClick={retryLoadPets} className={`${btnOutline} mt-3 !px-3 !py-2`}>
+                  <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                  Try again
+                </button>
+              </div>
+            )}
+
+            {petsStatus === "ready" && pets.length === 0 && (
+              <div className="rounded-xl border border-dashed border-petcare-border bg-petcare-card p-5 text-center">
+                <p className="text-base font-semibold text-petcare-heading">No pets yet</p>
+                <p className="mt-1 text-sm text-petcare-heading/70">
+                  Add a pet to keep health notes and PetVax codes in one place.
+                </p>
+                <Link to="/pets" className={`${btnPrimary} mt-4`}>
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  Add your first pet
+                </Link>
+              </div>
+            )}
+
+            {petsStatus === "ready" && pets.length > 0 && (
+              <div className="space-y-4">
+                {pets.map((pet) => (
+                  <article
+                    key={pet.petId}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setPetModal({ type: "view", pet })}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        setPetModal({ type: "view", pet });
+                      }
+                    }}
+                    className="cursor-pointer rounded-xl border border-petcare-border bg-petcare-card p-5 transition hover:border-petcare-secondary focus:outline-none focus:ring-2 focus:ring-petcare-secondary"
+                  >
+                    <div className="flex items-center gap-4">
+                      <PetAvatar species={pet.species} size="md" />
+                      <div className="min-w-0">
+                        <h3 className="truncate text-lg font-semibold text-petcare-heading">{pet.name}</h3>
+                        <p className="mt-1 text-sm text-petcare-heading/70">
+                          {pet.breed} · {formatAge(pet.birthDate)}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="mt-4 hidden sm:block">
+                      {pet.petvaxShareCode && (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-petcare-sage px-3 py-1 text-xs font-medium text-petcare-heading">
+                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                          PetVax connected
+                        </span>
                       )}
                     </div>
-                    <div className="min-w-0">
-                      <h3 className="text-lg font-semibold text-petcare-heading">{pet.name}</h3>
-                      <p className="mt-1 text-sm text-petcare-heading/70">{pet.details}</p>
-                    </div>
-                  </div>
-                  <div className="mt-4 hidden sm:block">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-petcare-sage px-3 py-1 text-xs font-medium text-petcare-heading">
-                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                      PetVax connected
-                    </span>
-                    <div className="mt-3">
-                      <button
-                        type="button"
-                        onClick={() => showComingSoon("Pet profiles")}
-                        className="inline-flex items-center gap-1.5 text-sm font-medium text-petcare-secondary hover:underline"
-                      >
-                        View pet profile
-                        <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                      </button>
-                    </div>
-                  </div>
-                </article>
-              ))}
-            </div>
+                  </article>
+                ))}
+              </div>
+            )}
           </section>
 
           <section aria-labelledby="triage-heading">
@@ -504,6 +604,20 @@ export default function Dashboard() {
           </div>
         </details>
       </main>
+
+      <PetProfileModal
+        open={petModal?.type === "view"}
+        pet={petModal?.pet}
+        onClose={() => setPetModal(null)}
+        onEdit={(pet) => setPetModal({ type: "edit", pet })}
+      />
+      <PetFormModal
+        open={petModal?.type === "create" || petModal?.type === "edit"}
+        mode={petModal?.type === "edit" ? "edit" : "create"}
+        pet={petModal?.pet}
+        onClose={() => setPetModal(null)}
+        onSaved={handlePetSaved}
+      />
     </div>
   );
 }
