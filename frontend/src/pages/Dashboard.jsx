@@ -1,0 +1,509 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  Activity,
+  AlertTriangle,
+  ArrowRight,
+  Cat,
+  Check,
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  Loader2,
+  LogOut,
+  PawPrint,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  X,
+} from "lucide-react";
+import { useAuth } from "../hooks/useAuth";
+import { pingAdmin } from "../services/meApi";
+import Navbar from "../components/Navbar";
+
+// Sample data for the owner dashboard layout. Replace with API data as the
+// pets, appointments, triage and payments endpoints become available.
+const SAMPLE_APPOINTMENTS = [
+  {
+    id: "apt-1",
+    weekday: "MON",
+    day: "07",
+    title: "Milo · General consultation",
+    clinic: "Greenfield Veterinary Center",
+    when: "Dec 7 · 10:30 – 11:00 AM",
+    payment: "₱650 · Paid via GCash",
+    status: "Confirmed",
+  },
+  {
+    id: "apt-2",
+    weekday: "WED",
+    day: "09",
+    title: "Luna · Wellness check",
+    clinic: "Greenfield Veterinary Center",
+    when: "Dec 9 · 2:00 – 2:30 PM",
+    payment: "₱450 · Paid via card",
+    status: "Confirmed",
+  },
+];
+
+const SAMPLE_PETS = [
+  { id: "pet-1", name: "Milo", details: "Golden retriever · 3 years", species: "dog" },
+  { id: "pet-2", name: "Luna", details: "Domestic shorthair · 2 years", species: "cat" },
+];
+
+const SAMPLE_TRIAGE = [
+  { id: "tri-1", pet: "Milo", summary: "Low appetite", date: "6 Dec", level: "URGENT" },
+  { id: "tri-2", pet: "Luna", summary: "Itchy skin", date: "3 Dec", level: "ROUTINE" },
+  { id: "tri-3", pet: "Milo", summary: "Breathing concern", date: "12 Nov", level: "EMERGENCY" },
+];
+
+const SAMPLE_PAYMENTS = [
+  { id: "pay-1", label: "Milo · Consultation", meta: "5 Dec · GCash", amount: "₱650.00" },
+  { id: "pay-2", label: "Luna · Wellness", meta: "4 Dec · Card", amount: "₱450.00" },
+];
+
+const TRIAGE_STYLES = {
+  URGENT: { icon: Clock, className: "bg-amber-100 text-amber-700" },
+  ROUTINE: { icon: CheckCircle2, className: "bg-emerald-100 text-emerald-700" },
+  EMERGENCY: { icon: AlertTriangle, className: "bg-red-100 text-red-700" },
+};
+
+function greetingForHour(hour) {
+  if (hour < 12) return "Good morning";
+  if (hour < 18) return "Good afternoon";
+  return "Good evening";
+}
+
+function pad(count) {
+  return String(count).padStart(2, "0");
+}
+
+function TriageBadge({ level }) {
+  const style = TRIAGE_STYLES[level];
+  const Icon = style.icon;
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold tracking-wide ${style.className}`}
+    >
+      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+      {level}
+    </span>
+  );
+}
+
+function SectionHeading({ children }) {
+  return (
+    <h2 className="mb-4 text-xl font-semibold text-petcare-heading md:text-2xl">{children}</h2>
+  );
+}
+
+function StatCard({ value, shortLabel, title, description }) {
+  return (
+    <div className="flex flex-col items-start gap-1 rounded-xl border border-petcare-border bg-petcare-card p-3 md:flex-row md:items-center md:gap-6 md:p-6">
+      <span className="text-2xl font-semibold text-petcare-heading md:text-4xl">{value}</span>
+      <div className="min-w-0">
+        <p className="text-xs text-petcare-heading/70 md:hidden">{shortLabel}</p>
+        <p className="hidden text-base font-semibold text-petcare-heading md:block">{title}</p>
+        <p className="mt-1 hidden text-sm text-petcare-heading/70 md:block">{description}</p>
+      </div>
+    </div>
+  );
+}
+
+export default function Dashboard() {
+  const { firebaseUser, profile, role, clinicId, authError, refreshClaims, logout } = useAuth();
+
+  const [notice, setNotice] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshStatus, setRefreshStatus] = useState(null);
+  const [pinging, setPinging] = useState(false);
+  const [pingResult, setPingResult] = useState(null);
+  const [signingOut, setSigningOut] = useState(false);
+
+  const displayName =
+    profile?.fullName || firebaseUser?.displayName || firebaseUser?.email?.split("@")[0] || "";
+  const firstName = displayName.trim().split(/\s+/)[0];
+  const greeting = greetingForHour(new Date().getHours());
+
+  const showComingSoon = (feature) => {
+    setNotice(`${feature} will be available in an upcoming sprint.`);
+  };
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    setRefreshStatus(null);
+    try {
+      const result = await refreshClaims();
+      setRefreshStatus({
+        ok: true,
+        message: `Claims refreshed. role=${result.role ?? "none"}, clinicId=${
+          result.clinicId ?? "none"
+        }`,
+      });
+    } catch (error) {
+      setRefreshStatus({
+        ok: false,
+        message: error?.apiError?.message || error?.message || "Failed to refresh claims.",
+      });
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const handlePing = async () => {
+    setPinging(true);
+    setPingResult(null);
+    try {
+      const data = await pingAdmin();
+      setPingResult({ label: "200 OK", body: data });
+    } catch (error) {
+      const status = error?.response?.status;
+      const body =
+        error?.apiError ||
+        error?.response?.data || {
+          status: status ?? null,
+          message: error?.message || "Request failed.",
+        };
+      setPingResult({
+        label: status === 403 ? "403 FORBIDDEN" : `${status ?? "ERROR"}`,
+        body,
+      });
+    } finally {
+      setPinging(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    setSigningOut(true);
+    try {
+      await logout();
+    } catch {
+      setSigningOut(false);
+    }
+  };
+
+  const btnPrimary =
+    "inline-flex items-center justify-center gap-2 rounded-lg bg-petcare-primary px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-petcare-secondary disabled:cursor-not-allowed disabled:opacity-60";
+  const btnOutline =
+    "inline-flex items-center justify-center gap-2 rounded-lg border border-petcare-border bg-petcare-card px-4 py-2.5 text-sm font-semibold text-petcare-heading transition hover:bg-petcare-sage disabled:cursor-not-allowed disabled:opacity-60";
+
+  const devRows = [
+    { label: "UID", value: firebaseUser?.uid },
+    { label: "Email", value: firebaseUser?.email || profile?.email },
+    { label: "Full Name", value: profile?.fullName },
+    { label: "Clinic ID", value: clinicId ?? "none" },
+  ];
+
+  return (
+    <div className="min-h-screen bg-petcare-canvas text-petcare-heading">
+      <Navbar />
+
+      <main className="mx-auto max-w-7xl px-4 pb-16 pt-8 md:px-8 md:pt-10">
+        <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+          <div>
+            <h1 className="text-3xl font-bold tracking-tight text-petcare-heading md:text-4xl">
+              {greeting}
+              {firstName ? `, ${firstName}.` : "."}
+            </h1>
+            <p className="mt-2 text-base text-petcare-heading/70">
+              A little care goes a long way.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => showComingSoon("Booking a visit")}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-petcare-primary px-5 py-3 text-sm font-semibold text-white transition hover:bg-petcare-secondary md:w-auto"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Book a visit
+          </button>
+        </div>
+
+        {authError && (
+          <div
+            role="alert"
+            className="mt-6 rounded-lg border border-petcare-border bg-petcare-sage px-4 py-3 text-sm"
+          >
+            {authError}
+          </div>
+        )}
+
+        {notice && (
+          <div
+            role="status"
+            className="mt-6 flex items-start justify-between gap-3 rounded-lg border border-petcare-border bg-petcare-sage px-4 py-3 text-sm"
+          >
+            <span>{notice}</span>
+            <button
+              type="button"
+              onClick={() => setNotice(null)}
+              aria-label="Dismiss message"
+              className="shrink-0 text-petcare-heading/60 hover:text-petcare-heading"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
+        <div className="mt-6 grid grid-cols-3 gap-3 md:mt-8 md:gap-6">
+          <StatCard
+            value={pad(SAMPLE_PETS.length)}
+            shortLabel="My pets"
+            title="Your pets"
+            description="Healthy routines, happy companions"
+          />
+          <StatCard
+            value={pad(SAMPLE_APPOINTMENTS.length)}
+            shortLabel="Upcoming"
+            title="Upcoming appointments"
+            description="Next visit: Monday, 7 December"
+          />
+          <StatCard
+            value={pad(SAMPLE_TRIAGE.length)}
+            shortLabel="Triage checks"
+            title="Recent triage checks"
+            description="Guidance when you need it"
+          />
+        </div>
+
+        <div className="mt-10 grid gap-x-6 gap-y-10 lg:grid-cols-[1.8fr_1fr]">
+          <section aria-labelledby="appointments-heading">
+            <SectionHeading>
+              <span id="appointments-heading">Upcoming appointments</span>
+            </SectionHeading>
+            <div className="space-y-4">
+              {SAMPLE_APPOINTMENTS.map((apt) => (
+                <article
+                  key={apt.id}
+                  className="rounded-xl border border-petcare-border bg-petcare-card p-5"
+                >
+                  <div className="flex gap-4">
+                    <div className="flex h-16 w-16 shrink-0 flex-col items-center justify-center rounded-lg bg-petcare-sage">
+                      <span className="text-xs font-semibold text-petcare-heading/70">
+                        {apt.weekday}
+                      </span>
+                      <span className="text-2xl font-semibold text-petcare-heading">{apt.day}</span>
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-3">
+                        <h3 className="text-base font-semibold text-petcare-heading md:text-lg">
+                          {apt.title}
+                        </h3>
+                        <span className="hidden shrink-0 items-center gap-1.5 rounded-full bg-petcare-sage px-3 py-1 text-xs font-medium text-petcare-heading sm:inline-flex">
+                          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          {apt.status}
+                        </span>
+                      </div>
+                      <p className="mt-2 text-sm text-petcare-heading/70">{apt.clinic}</p>
+                    </div>
+                  </div>
+                  <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                    <div className="space-y-1.5 text-sm text-petcare-heading/70">
+                      <p>{apt.when}</p>
+                      <p>{apt.payment}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => showComingSoon("Booking details")}
+                      className={`${btnOutline} w-full sm:w-auto`}
+                    >
+                      View booking
+                      <ArrowRight className="h-4 w-4 sm:hidden" aria-hidden="true" />
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+
+          <section aria-labelledby="pets-heading">
+            <SectionHeading>
+              <span id="pets-heading">Your pets</span>
+            </SectionHeading>
+            <div className="space-y-4">
+              {SAMPLE_PETS.map((pet) => (
+                <article
+                  key={pet.id}
+                  className="rounded-xl border border-petcare-border bg-petcare-card p-5"
+                >
+                  <div className="flex items-center gap-4">
+                    <div
+                      className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-lg ${
+                        pet.species === "cat" ? "bg-amber-50" : "bg-petcare-sage"
+                      }`}
+                    >
+                      {pet.species === "cat" ? (
+                        <Cat className="h-6 w-6 text-amber-700" aria-hidden="true" />
+                      ) : (
+                        <PawPrint className="h-6 w-6 text-petcare-secondary" aria-hidden="true" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-lg font-semibold text-petcare-heading">{pet.name}</h3>
+                      <p className="mt-1 text-sm text-petcare-heading/70">{pet.details}</p>
+                    </div>
+                  </div>
+                  <div className="mt-4 hidden sm:block">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-petcare-sage px-3 py-1 text-xs font-medium text-petcare-heading">
+                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                      PetVax connected
+                    </span>
+                    <div className="mt-3">
+                      <button
+                        type="button"
+                        onClick={() => showComingSoon("Pet profiles")}
+                        className="inline-flex items-center gap-1.5 text-sm font-medium text-petcare-secondary hover:underline"
+                      >
+                        View pet profile
+                        <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+
+          <section aria-labelledby="triage-heading">
+            <SectionHeading>
+              <span id="triage-heading">Recent triage results</span>
+            </SectionHeading>
+            <div className="divide-y divide-petcare-border rounded-xl border border-petcare-border bg-petcare-card">
+              {SAMPLE_TRIAGE.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-center justify-between gap-4 px-5 py-4 md:grid md:grid-cols-[96px_1fr_72px_auto]"
+                >
+                  <div>
+                    <p className="text-sm font-semibold text-petcare-heading">{item.pet}</p>
+                    <p className="mt-0.5 text-xs text-petcare-heading/60 md:hidden">{item.date}</p>
+                  </div>
+                  <p className="hidden text-sm text-petcare-heading/70 md:block">{item.summary}</p>
+                  <p className="hidden text-sm text-petcare-heading/70 md:block">{item.date}</p>
+                  <TriageBadge level={item.level} />
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section aria-labelledby="payments-heading">
+            <SectionHeading>
+              <span id="payments-heading">Payment history</span>
+            </SectionHeading>
+            <div className="divide-y divide-petcare-border rounded-xl border border-petcare-border bg-petcare-card">
+              {SAMPLE_PAYMENTS.map((payment) => (
+                <div key={payment.id} className="flex items-start gap-3 px-5 py-4">
+                  <CreditCard
+                    className="mt-0.5 h-5 w-5 shrink-0 text-petcare-secondary"
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium text-petcare-heading">{payment.label}</p>
+                    <p className="mt-1 text-xs text-petcare-heading/60">{payment.meta}</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-sm font-semibold text-petcare-heading">{payment.amount}</p>
+                    <p className="mt-1 text-xs font-medium text-emerald-700">Paid</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+
+        <details className="group mt-12 rounded-xl border border-petcare-border bg-petcare-card">
+          <summary className="flex cursor-pointer list-none items-center gap-2 px-5 py-4 text-sm font-semibold text-petcare-heading">
+            <ShieldCheck className="h-4 w-4 text-petcare-secondary" aria-hidden="true" />
+            Developer tools: Auth &amp; RBAC verification (Sprint 1)
+          </summary>
+
+          <div className="space-y-6 border-t border-petcare-border px-5 py-5">
+            <div>
+              <div className="mb-3 flex items-center justify-between">
+                <h3 className="text-base font-semibold text-petcare-heading">Current user</h3>
+                <span className="rounded-full bg-petcare-sage px-3 py-1 text-xs font-bold tracking-wide text-petcare-primary">
+                  {role ?? "NO ROLE"}
+                </span>
+              </div>
+              <dl className="divide-y divide-petcare-border">
+                {devRows.map((row) => (
+                  <div key={row.label} className="flex flex-col gap-1 py-2.5 sm:flex-row sm:gap-4">
+                    <dt className="w-28 shrink-0 text-sm font-medium text-petcare-heading/60">
+                      {row.label}
+                    </dt>
+                    <dd className="break-all text-sm text-petcare-heading">{row.value || "—"}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+
+            <div>
+              <button
+                type="button"
+                onClick={handleRefresh}
+                disabled={refreshing}
+                className={btnPrimary}
+              >
+                {refreshing ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-4 w-4" />
+                )}
+                Refresh Claims
+              </button>
+              {refreshStatus && (
+                <p
+                  role="status"
+                  className="mt-3 rounded-lg border border-petcare-border bg-petcare-sage px-3 py-2 text-sm"
+                >
+                  {refreshStatus.message}
+                </p>
+              )}
+            </div>
+
+            <div>
+              <button type="button" onClick={handlePing} disabled={pinging} className={btnPrimary}>
+                {pinging ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Activity className="h-4 w-4" />
+                )}
+                Test Admin Ping (GET /api/admin/ping)
+              </button>
+              {pingResult && (
+                <div className="mt-3">
+                  <p className="mb-2 text-sm font-semibold text-petcare-heading">
+                    Response: {pingResult.label}
+                  </p>
+                  <pre className="overflow-x-auto rounded-lg border border-petcare-border bg-petcare-sage p-4 text-xs leading-relaxed text-petcare-heading">
+                    {JSON.stringify(pingResult.body, null, 2)}
+                  </pre>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-3 border-t border-petcare-border pt-5">
+              <Link to="/admin/verify" className={btnOutline}>
+                <ShieldCheck className="h-4 w-4" />
+                Go to /admin/verify
+              </Link>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                disabled={signingOut}
+                className={btnOutline}
+              >
+                {signingOut ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <LogOut className="h-4 w-4" />
+                )}
+                Sign Out
+              </button>
+            </div>
+          </div>
+        </details>
+      </main>
+    </div>
+  );
+}

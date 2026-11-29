@@ -2,7 +2,7 @@
 
 # Secrets & environment files
 *service-account*.json
-firebase-adminsdk-*.json
+*firebase-adminsdk*.json
 .env
 .env.local
 .env.*.local
