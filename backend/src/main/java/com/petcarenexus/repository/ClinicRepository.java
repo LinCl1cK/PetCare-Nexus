@@ -48,6 +48,22 @@ public class ClinicRepository {
         return snapshot.exists() ? Optional.of(toDto(snapshot)) : Optional.empty();
     }
 
+    /**
+     * Single-field {@code whereIn} lookup on {@code geohash4} (no composite index). Callers must
+     * filter {@code isActive} in Java. Firestore allows at most 30 values per {@code whereIn}.
+     */
+    public List<ClinicDto> findByGeohash4In(List<String> geohashCells) {
+        if (geohashCells == null || geohashCells.isEmpty()) {
+            return List.of();
+        }
+        QuerySnapshot snapshot = await(clinics().whereIn("geohash4", geohashCells).get());
+        List<ClinicDto> result = new ArrayList<>();
+        for (QueryDocumentSnapshot doc : snapshot.getDocuments()) {
+            result.add(toDto(doc));
+        }
+        return result;
+    }
+
     public void validateAdminInvite(String normalizedCode) {
         DocumentSnapshot inviteSnap = await(firestore.collection(CLINIC_INVITES)
                 .document(normalizedCode)
