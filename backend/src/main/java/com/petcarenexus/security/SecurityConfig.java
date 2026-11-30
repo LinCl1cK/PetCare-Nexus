@@ -43,6 +43,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET,
                                 "/api/health",
                                 "/api/clinics/search",
+                                "/api/clinics/geocode",
                                 "/api/clinics/*/slots").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/webhooks/paymongo").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/admin/clinic/validate-invite").permitAll()

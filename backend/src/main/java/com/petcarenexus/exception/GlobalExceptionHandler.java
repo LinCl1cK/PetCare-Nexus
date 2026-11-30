@@ -1,5 +1,6 @@
 package com.petcarenexus.exception;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
@@ -9,8 +10,10 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -47,6 +50,33 @@ public class GlobalExceptionHandler {
         ApiError body = ApiError.of(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_ERROR",
                 "Request validation failed", details);
         return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(body);
+    }
+
+    /**
+     * Missing or non-numeric query parameters. {@code /api/clinics/search} maps to 400
+     * INVALID_COORDS, {@code /api/clinics/geocode} to 422 VALIDATION_ERROR, anything else to a
+     * generic 400.
+     */
+    @ExceptionHandler({MissingServletRequestParameterException.class, MethodArgumentTypeMismatchException.class})
+    public ResponseEntity<ApiError> handleBadQueryParameter(Exception ex, HttpServletRequest request) {
+        String parameter = ex instanceof MissingServletRequestParameterException missing
+                ? missing.getParameterName()
+                : ((MethodArgumentTypeMismatchException) ex).getName();
+        String path = request.getRequestURI() == null ? "" : request.getRequestURI();
+
+        if (path.endsWith("/api/clinics/search")) {
+            ApiError body = ApiError.of(HttpStatus.BAD_REQUEST, "INVALID_COORDS",
+                    "lat, lng and radiusKm must be valid numbers within range", Map.of("parameter", parameter));
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
+        }
+        if (path.endsWith("/api/clinics/geocode")) {
+            ApiError body = ApiError.of(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_ERROR",
+                    "Request validation failed", Map.of(parameter, "A valid value is required"));
+            return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(body);
+        }
+        ApiError body = ApiError.of(HttpStatus.BAD_REQUEST, "INVALID_REQUEST",
+                "Invalid or missing request parameter", Map.of("parameter", parameter));
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
     }
 
     @ExceptionHandler(AccessDeniedException.class)

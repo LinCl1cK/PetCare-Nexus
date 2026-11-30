@@ -3,8 +3,6 @@ import { Link, NavLink } from "react-router-dom";
 import { ChevronDown, LogOut, Menu, PawPrint, X } from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
 
-const NAV_ITEMS = ["Find a clinic", "AI tele-triage"];
-
 function Brand() {
   return (
     <Link to="/dashboard" className="flex items-center gap-3 text-white">
@@ -22,6 +20,14 @@ function ComingSoonItem({ label, className = "" }) {
     >
       {label}
     </span>
+  );
+}
+
+function ClinicsLink({ mobile = false, onClick }) {
+  return (
+    <NavItem to="/clinics" mobile={mobile} onClick={onClick}>
+      Find a clinic
+    </NavItem>
   );
 }
 
@@ -110,12 +116,21 @@ export default function Navbar({ onLoginClick, onRegisterClick }) {
       <header className="bg-petcare-primary">
         <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4 md:h-20 md:px-8">
           <Brand />
-          <nav className="ml-6 hidden items-center gap-10 md:ml-16 md:flex lg:ml-24">
-            {NAV_ITEMS.map((item) => (
-              <ComingSoonItem key={item} label={item} />
-            ))}
+          <nav className="ml-6 hidden items-center gap-6 md:ml-12 md:flex lg:ml-20">
+            <ClinicsLink />
+            <ComingSoonItem label="AI tele-triage" />
           </nav>
           <div className="ml-auto flex items-center gap-2 md:gap-4">
+            <NavLink
+              to="/clinics"
+              className={({ isActive }) =>
+                `rounded-lg px-3 py-2 text-sm font-medium text-white transition md:hidden ${
+                  isActive ? "bg-petcare-secondary/50" : "hover:bg-petcare-secondary/30"
+                }`
+              }
+            >
+              Find a clinic
+            </NavLink>
             <PublicAction
               label="Log In"
               onClick={onLoginClick}
@@ -138,7 +153,11 @@ export default function Navbar({ onLoginClick, onRegisterClick }) {
         <Brand />
 
         <nav className="ml-6 hidden items-center gap-2 md:ml-10 md:flex lg:ml-16">
-          <ComingSoonItem label="Find a clinic" className="px-4 py-2" />
+          {role === "OWNER" ? (
+            <ClinicsLink />
+          ) : (
+            <ComingSoonItem label="Find a clinic" className="px-4 py-2" />
+          )}
           <ComingSoonItem label="AI tele-triage" className="px-4 py-2" />
           {roleLinks.map((item) => (
             <NavItem key={item.to} to={item.to}>
@@ -214,7 +233,11 @@ export default function Navbar({ onLoginClick, onRegisterClick }) {
       {mobileOpen && (
         <div className="border-t border-petcare-secondary/40 px-4 pb-4 pt-2 md:hidden">
           <div className="flex flex-col gap-1">
-            <ComingSoonItem label="Find a clinic" className="rounded-lg px-3 py-3" />
+            {role === "OWNER" ? (
+              <ClinicsLink mobile onClick={() => setMobileOpen(false)} />
+            ) : (
+              <ComingSoonItem label="Find a clinic" className="rounded-lg px-3 py-3" />
+            )}
             <ComingSoonItem label="AI tele-triage" className="rounded-lg px-3 py-3" />
             {roleLinks.map((item) => (
               <NavItem key={item.to} to={item.to} mobile onClick={() => setMobileOpen(false)}>

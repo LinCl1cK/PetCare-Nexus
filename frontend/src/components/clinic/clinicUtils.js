@@ -146,3 +146,34 @@ export function formatCoordinates(lat, lng) {
   if (typeof lat !== "number" || typeof lng !== "number") return "";
   return `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
 }
+
+export function formatDistance(distanceKm) {
+  if (typeof distanceKm !== "number" || !Number.isFinite(distanceKm) || distanceKm < 0) {
+    return "Distance unavailable";
+  }
+  return distanceKm < 1 ? `${Math.round(distanceKm * 1000)} m` : `${distanceKm.toFixed(1)} km`;
+}
+
+export function formatPeso(amount) {
+  if (typeof amount !== "number" || !Number.isFinite(amount)) return "—";
+  return `₱${amount.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+export function todayHoursLabel(openingHours) {
+  const dayKey = new Intl.DateTimeFormat("en-US", {
+    weekday: "long",
+    timeZone: "Asia/Manila",
+  }).format(new Date()).toLowerCase();
+  const today = openingHours?.[dayKey];
+  if (!today || today.closed || !today.open || !today.close) return "Closed today";
+  return `${today.open}–${today.close}`;
+}
+
+export function directionsUrl(clinic) {
+  const destination =
+    typeof clinic.lat === "number" && Number.isFinite(clinic.lat)
+      && typeof clinic.lng === "number" && Number.isFinite(clinic.lng)
+      ? `${clinic.lat},${clinic.lng}`
+      : clinic.address;
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination || "")}`;
+}
