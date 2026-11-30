@@ -5,6 +5,7 @@ import { AuthProvider } from "./context/AuthContext";
 import { useAuth } from "./hooks/useAuth";
 import ProtectedRoute from "./components/ProtectedRoute";
 
+const ClinicLocator = lazy(() => import("./pages/ClinicLocator"));
 const Login = lazy(() => import("./pages/Login"));
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const MyPets = lazy(() => import("./pages/MyPets"));
@@ -55,6 +56,7 @@ export default function App() {
         >
           <Routes>
             <Route path="/login" element={<Login />} />
+            <Route path="/clinics" element={<ClinicLocator />} />
             <Route
               path="/dashboard"
               element={
