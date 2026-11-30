@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   Activity,
   AlertTriangle,
@@ -110,6 +110,7 @@ function StatCard({ value, shortLabel, title, description }) {
 }
 
 export default function Dashboard() {
+  const navigate = useNavigate();
   const { firebaseUser, profile, role, clinicId, authError, refreshClaims, logout } = useAuth();
 
   const [notice, setNotice] = useState(null);
@@ -259,7 +260,7 @@ export default function Dashboard() {
           </div>
           <button
             type="button"
-            onClick={() => showComingSoon("Booking a visit")}
+            onClick={() => navigate("/clinics")}
             className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-petcare-primary px-5 py-3 text-sm font-semibold text-white transition hover:bg-petcare-secondary md:w-auto"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
