@@ -45,7 +45,7 @@ public class SecurityConfig {
                                 "/api/clinics/search",
                                 "/api/clinics/geocode",
                                 "/api/clinics/*/slots").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/webhooks/paymongo").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/webhooks/paymongo", "/api/webhooks/maya").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/admin/clinic/validate-invite").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/admin/clinic/claim").authenticated()
                         .requestMatchers("/api/admin/**").hasRole("CLINIC_ADMIN")

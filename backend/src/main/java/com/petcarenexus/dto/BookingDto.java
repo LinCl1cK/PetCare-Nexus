@@ -18,4 +18,7 @@ public record BookingDto(
         String status,
         String paymentStatus,
         String holdExpiresAt,
-        String createdAt) {}
+        String createdAt,
+        String mayaCheckoutId,
+        String mayaPaymentId,
+        String paidAt) {}

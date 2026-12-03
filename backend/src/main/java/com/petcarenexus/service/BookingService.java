@@ -9,6 +9,7 @@ import com.petcarenexus.domain.BookingStatus;
 import com.petcarenexus.domain.PaymentStatus;
 import com.petcarenexus.domain.SlotStatus;
 import com.petcarenexus.dto.BookingDto;
+import com.petcarenexus.dto.CheckoutSessionResponse;
 import com.petcarenexus.dto.ClinicDto;
 import com.petcarenexus.dto.HoldBookingRequest;
 import com.petcarenexus.dto.PetDto;
@@ -18,6 +19,12 @@ import com.petcarenexus.repository.ClinicRepository;
 import com.petcarenexus.repository.PetRepository;
 import com.petcarenexus.repository.TimeSlotRepository;
 import com.petcarenexus.repository.TimeSlotRepository.TimeSlot;
+import com.petcarenexus.repository.UserRepository;
+import com.petcarenexus.repository.UserRepository.UserDocument;
+import com.petcarenexus.integration.maya.MayaCheckoutClient;
+import com.petcarenexus.integration.maya.MayaCheckoutClient.CreatedCheckout;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -27,6 +34,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
@@ -36,18 +44,30 @@ public class BookingService {
     static final Duration HOLD_DURATION = Duration.ofMinutes(15);
     private static final int MIN_REASON = 3;
     private static final int MAX_REASON = 300;
+    private static final double MIN_CHECKOUT_FEE = 1.00d;
 
     private final BookingRepository bookingRepository;
     private final TimeSlotRepository timeSlotRepository;
     private final PetRepository petRepository;
     private final ClinicRepository clinicRepository;
+    private final UserRepository userRepository;
+    private final MayaCheckoutClient mayaCheckoutClient;
+    private final PaymentConfirmationService paymentConfirmationService;
+    private final String frontendBaseUrl;
 
     public BookingService(BookingRepository bookingRepository, TimeSlotRepository timeSlotRepository,
-                          PetRepository petRepository, ClinicRepository clinicRepository) {
+                          PetRepository petRepository, ClinicRepository clinicRepository,
+                          UserRepository userRepository, MayaCheckoutClient mayaCheckoutClient,
+                          PaymentConfirmationService paymentConfirmationService,
+                          @Value("${FRONTEND_BASE_URL:http://localhost:5173}") String frontendBaseUrl) {
         this.bookingRepository = bookingRepository;
         this.timeSlotRepository = timeSlotRepository;
         this.petRepository = petRepository;
         this.clinicRepository = clinicRepository;
+        this.userRepository = userRepository;
+        this.mayaCheckoutClient = mayaCheckoutClient;
+        this.paymentConfirmationService = paymentConfirmationService;
+        this.frontendBaseUrl = frontendBaseUrl == null ? "" : frontendBaseUrl.trim().replaceAll("/+$", "");
     }
 
     public BookingDto holdSlot(String ownerUid, HoldBookingRequest request) {
@@ -170,6 +190,65 @@ public class BookingService {
             return null;
         };
         bookingRepository.runInTransaction(work);
+        return findExisting(bookingId);
+    }
+
+    /**
+     * Starts a Maya checkout for an active hold. A lapsed hold is expired here, atomically, so the
+     * slot goes back on sale before the owner is told the hold is gone.
+     */
+    public CheckoutSessionResponse createCheckoutSession(String ownerUid, String bookingId) {
+        BookingDto booking = findExisting(bookingId);
+        requireOwner(ownerUid, booking);
+        if (!BookingStatus.HELD.name().equals(booking.status())) {
+            throw new ApiException(HttpStatus.CONFLICT, "BOOKING_NOT_HELD",
+                    "Only an active hold can be paid for.");
+        }
+        if (booking.holdExpiresAt() == null || isDue(booking, Instant.now())) {
+            expireHold(bookingId);
+            throw new ApiException(HttpStatus.CONFLICT, "HOLD_EXPIRED",
+                    "Your 15-minute hold has expired. No payment has been taken.");
+        }
+        if (booking.consultationFee() < MIN_CHECKOUT_FEE) {
+            throw ManilaTime.invalid("The consultation fee must be at least 1.00 PHP for online payment.");
+        }
+
+        UserDocument user = userRepository.findByUid(ownerUid).orElseThrow(() ->
+                new ApiException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "Account not found."));
+        String firstName = user.firstName() == null || user.firstName().isBlank()
+                ? user.fullName()
+                : user.firstName();
+
+        String base = frontendBaseUrl + "/bookings/" + bookingId + "/return";
+        BigDecimal amount = BigDecimal.valueOf(booking.consultationFee()).setScale(2, RoundingMode.HALF_UP);
+        CreatedCheckout checkout = mayaCheckoutClient.createCheckoutSession(
+                bookingId,
+                amount,
+                "Consultation - " + booking.clinicName(),
+                firstName,
+                user.lastName(),
+                user.email(),
+                base,
+                base + "?status=failed",
+                frontendBaseUrl + "/book/" + booking.clinicId() + "?bookingId=" + bookingId);
+
+        bookingRepository.saveMayaCheckoutId(bookingId, checkout.checkoutId());
+        return new CheckoutSessionResponse(checkout.checkoutId(), checkout.redirectUrl());
+    }
+
+    /** Owner-triggered poll: asks Maya directly and confirms the booking when payment succeeded. */
+    public BookingDto verifyPayment(String ownerUid, String bookingId) {
+        BookingDto booking = findExisting(bookingId);
+        requireOwner(ownerUid, booking);
+        if (BookingStatus.CONFIRMED.name().equals(booking.status())
+                && PaymentStatus.PAID.name().equals(booking.paymentStatus())) {
+            return booking;
+        }
+        if (booking.mayaCheckoutId() == null || booking.mayaCheckoutId().isBlank()) {
+            throw new ApiException(HttpStatus.CONFLICT, "CHECKOUT_NOT_STARTED",
+                    "Checkout has not been started for this booking.");
+        }
+        paymentConfirmationService.confirmFromMayaCheckout(bookingId, booking.mayaCheckoutId());
         return findExisting(bookingId);
     }
 
