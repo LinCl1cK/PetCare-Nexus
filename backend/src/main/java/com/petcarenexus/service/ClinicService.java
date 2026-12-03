@@ -14,11 +14,15 @@ import com.petcarenexus.integration.maps.GeocodingClient;
 import com.petcarenexus.integration.maps.GeocodingClient.LatLng;
 import com.petcarenexus.repository.ClinicRepository;
 import com.petcarenexus.security.AuthUser;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,6 +37,10 @@ public class ClinicService {
             List.of("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday");
     private static final Pattern TIME = Pattern.compile("^([01]\\d|2[0-3]):[0-5]\\d$");
     private static final Pattern CODE = Pattern.compile("^[A-Za-z0-9-]{2,32}$");
+    private static final int MAX_SPECIALTIES = 5;
+    private static final Set<String> SPECIALTY_FILLER_WORDS = Set.of(
+            "pet", "pets", "care", "clinic", "vet", "veterinary", "medicine", "service", "services");
+    private static final Map<String, String> CANONICAL_SPECIALTIES = canonicalSpecialties();
 
     private final ClinicRepository clinicRepository;
     private final GeocodingClient geocodingClient;
@@ -80,6 +88,7 @@ public class ClinicService {
     public ClinicDto createClinic(AuthUser user, CreateClinicRequest request) {
         Map<String, Object> hours = normalizeHours(request.openingHours(), true);
         validateFee(request.consultationFee());
+        List<String> specialties = normalizeSpecialties(request.specialties());
 
         // Geocode BEFORE touching Firestore so a failure aborts the save.
         LatLng coordinates = geocodingClient.geocode(request.address());
@@ -89,7 +98,7 @@ public class ClinicService {
         data.put("name", request.name());
         data.put("openingHours", hours);
         data.put("consultationFee", request.consultationFee());
-        data.put("specialties", request.specialties());
+        data.put("specialties", specialties);
         data.put("externalClinicCode", request.externalClinicCode());
         data.put("isActive", true);
         putLocation(data, request.address(), coordinates);
@@ -118,7 +127,7 @@ public class ClinicService {
             validateFee(request.consultationFee());
             updates.put("consultationFee", request.consultationFee());
         }
-        if (request.specialties() != null) updates.put("specialties", request.specialties());
+        if (request.specialties() != null) updates.put("specialties", normalizeSpecialties(request.specialties()));
         if (request.isActive() != null) updates.put("isActive", request.isActive());
 
         if (request.openingHours() != null) {
@@ -171,6 +180,119 @@ public class ClinicService {
         target.put("lng", coordinates.lng());
         target.put("geohash", geohash);
         target.put("geohash4", geohash.substring(0, 4));
+    }
+
+    private static List<String> normalizeSpecialties(List<String> specialties) {
+        if (specialties == null) return List.of();
+        if (specialties.size() > MAX_SPECIALTIES) {
+            throw validation("You can select up to " + MAX_SPECIALTIES + " specialties.");
+        }
+
+        List<String> normalized = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (String value : specialties) {
+            if (value == null || value.isBlank()) {
+                throw validation("Specialties cannot contain blank values.");
+            }
+
+            String display = formatSpecialty(value);
+            String key = specialtyKey(display);
+            String canonical = CANONICAL_SPECIALTIES.get(key);
+            if (canonical == null) {
+                canonical = CANONICAL_SPECIALTIES.get(withoutFillerWords(key));
+            }
+            if (canonical != null) display = canonical;
+
+            String deduplicationKey = specialtySimilarityKey(display);
+            if (deduplicationKey.isBlank()) {
+                throw validation("Enter a specialty name other than filler words.");
+            }
+            if (seen.add(deduplicationKey)) normalized.add(display);
+        }
+        return List.copyOf(normalized);
+    }
+
+    private static Map<String, String> canonicalSpecialties() {
+        Map<String, String> aliases = new HashMap<>();
+        addSpecialtyAliases(aliases, "Emergency Care",
+                "emergency", "er", "urgent care", "critical care", "24/7 emergency", "trauma");
+        addSpecialtyAliases(aliases, "General Practice",
+                "general", "gp", "checkup", "check-up", "wellness", "primary care", "consultation");
+        addSpecialtyAliases(aliases, "Dermatology", "skin", "skin care", "allergy", "allergies", "coat", "fur", "itch");
+        addSpecialtyAliases(aliases, "Dentistry", "dental", "teeth", "oral", "oral care", "tooth");
+        addSpecialtyAliases(aliases, "Vaccination & Preventive Care",
+                "vaccine", "vaccines", "vaccination", "vaccinations", "deworming", "immunization",
+                "preventive", "shots");
+        addSpecialtyAliases(aliases, "Surgery", "surgical", "spay", "neuter", "spay and neuter", "operation");
+        addSpecialtyAliases(aliases, "Internal Medicine", "internal", "gastro", "gastroenterology", "chronic care");
+        addSpecialtyAliases(aliases, "Orthopedics",
+                "orthopedic", "bone", "bones", "joint", "joints", "fracture", "lameness");
+        addSpecialtyAliases(aliases, "Ophthalmology", "eye", "eyes", "vision", "ocular");
+        addSpecialtyAliases(aliases, "Cardiology", "heart", "cardiac");
+        addSpecialtyAliases(aliases, "Exotic Pets",
+                "exotic", "exotics", "avian", "bird", "birds", "rabbit", "reptile", "pocket pets");
+        addSpecialtyAliases(aliases, "Diagnostics & Imaging",
+                "diagnostic", "diagnostics", "xray", "x-ray", "ultrasound", "lab", "laboratory", "blood test");
+        return Map.copyOf(aliases);
+    }
+
+    private static void addSpecialtyAliases(Map<String, String> aliases, String canonical, String... values) {
+        aliases.put(specialtyKey(canonical), canonical);
+        for (String value : values) aliases.put(specialtyKey(value), canonical);
+    }
+
+    private static String formatSpecialty(String value) {
+        String cleaned = value.trim().replaceAll("[.,!?;:]+", " ").replaceAll("\\s+", " ").trim();
+        String[] words = cleaned.split(" ");
+        for (int i = 0; i < words.length; i++) {
+            String[] parts = words[i].split("(?<=[-'])|(?=[-'])");
+            StringBuilder titleCase = new StringBuilder();
+            for (String part : parts) {
+                if (part.equals("-") || part.equals("'")) {
+                    titleCase.append(part);
+                } else if (!part.isEmpty()) {
+                    titleCase.append(part.substring(0, 1).toUpperCase(Locale.ROOT))
+                            .append(part.substring(1).toLowerCase(Locale.ROOT));
+                }
+            }
+            words[i] = titleCase.toString();
+        }
+        return String.join(" ", words);
+    }
+
+    private static String specialtyKey(String value) {
+        return value.toLowerCase(Locale.ROOT)
+                .replace("&", " and ")
+                .replaceAll("[^\\p{L}\\p{N}]+", " ")
+                .replaceAll("\\s+", " ")
+                .trim();
+    }
+
+    private static String withoutFillerWords(String key) {
+        return List.of(key.split(" "))
+                .stream()
+                .filter(word -> !SPECIALTY_FILLER_WORDS.contains(word))
+                .reduce((left, right) -> left + " " + right)
+                .orElse("");
+    }
+
+    private static String specialtySimilarityKey(String specialty) {
+        TreeSet<String> roots = new TreeSet<>();
+        for (String token : specialtyKey(specialty).split(" ")) {
+            if (token.isBlank() || SPECIALTY_FILLER_WORDS.contains(token)) continue;
+            roots.add(singularize(token));
+        }
+        return String.join(" ", roots);
+    }
+
+    private static String singularize(String word) {
+        if (word.equals("species") || word.equals("series")) return word;
+        if (word.length() > 4 && word.endsWith("ies")) return word.substring(0, word.length() - 3) + "y";
+        if (word.length() > 4 && word.endsWith("es")) return word.substring(0, word.length() - 2);
+        if (word.length() > 3 && word.endsWith("s") && !word.endsWith("ss")) {
+            return word.substring(0, word.length() - 1);
+        }
+        return word;
     }
 
     private static void validateFee(Double fee) {
