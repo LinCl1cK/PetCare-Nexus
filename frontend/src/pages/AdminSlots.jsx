@@ -171,13 +171,9 @@ export default function AdminSlots() {
       <main className="mx-auto max-w-7xl px-4 py-8 md:px-8">
         <h1 className="text-3xl font-bold text-petcare-primary md:text-4xl">Clinic operations</h1>
         <nav aria-label="Clinic operations" className="mt-6 flex flex-wrap gap-1">
-          <span
-            className="cursor-default rounded-lg px-4 py-2.5 text-sm font-medium text-petcare-heading/70"
-            title="Coming soon"
-            aria-disabled="true"
-          >
+          <Link to="/admin/appointments" className="rounded-lg px-4 py-2.5 text-sm font-medium text-petcare-heading/70 hover:bg-petcare-sage">
             Bookings
-          </span>
+          </Link>
           <span
             aria-current="page"
             className="rounded-lg bg-petcare-sage px-4 py-2.5 text-sm font-semibold text-petcare-heading"

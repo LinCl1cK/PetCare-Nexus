@@ -3,7 +3,6 @@ import { Link, useNavigate } from "react-router-dom";
 import {
   Activity,
   AlertTriangle,
-  ArrowRight,
   Check,
   CheckCircle2,
   Clock,
@@ -19,6 +18,8 @@ import { useAuth } from "../hooks/useAuth";
 import { pingAdmin } from "../services/meApi";
 import { getPets } from "../services/petApi";
 import { getTriageHistory } from "../services/triageApi";
+import { getOwnerBookings } from "../services/bookingApi";
+import { formatDate, formatTimeRange, manilaToday } from "../components/booking/bookingUtils";
 import { getApiError } from "../utils/apiErrors";
 import Navbar from "../components/Navbar";
 import PetAvatar from "../components/pets/PetAvatar";
@@ -26,31 +27,6 @@ import PetFormModal from "../components/pets/PetFormModal";
 import PetProfileModal from "../components/pets/PetProfileModal";
 import { formatAge } from "../components/pets/petUtils";
 import { formatTriageDate, symptomTitle } from "../components/triage/triageUtils";
-
-// Sample data for the owner dashboard layout. Pets and triage results are loaded from the API;
-// replace the rest as the appointments and payments endpoints become available.
-const SAMPLE_APPOINTMENTS = [
-  {
-    id: "apt-1",
-    weekday: "MON",
-    day: "07",
-    title: "Milo · General consultation",
-    clinic: "Greenfield Veterinary Center",
-    when: "Dec 7 · 10:30 – 11:00 AM",
-    payment: "₱650 · Paid via GCash",
-    status: "Confirmed",
-  },
-  {
-    id: "apt-2",
-    weekday: "WED",
-    day: "09",
-    title: "Luna · Wellness check",
-    clinic: "Greenfield Veterinary Center",
-    when: "Dec 9 · 2:00 – 2:30 PM",
-    payment: "₱450 · Paid via card",
-    status: "Confirmed",
-  },
-];
 
 const SAMPLE_PAYMENTS = [
   { id: "pay-1", label: "Milo · Consultation", meta: "5 Dec · GCash", amount: "₱650.00" },
@@ -125,6 +101,10 @@ export default function Dashboard() {
   const [triageStatus, setTriageStatus] = useState("loading");
   const [triageError, setTriageError] = useState("");
 
+  const [appointments, setAppointments] = useState([]);
+  const [appointmentsStatus, setAppointmentsStatus] = useState("loading");
+  const [appointmentsError, setAppointmentsError] = useState("");
+
   const loadPets = useCallback(async () => {
     setPetsStatus("loading");
     setPetsError("");
@@ -159,6 +139,37 @@ export default function Dashboard() {
   const retryLoadPets = () => {
     loadPets();
   };
+
+  const loadAppointments = useCallback(async () => {
+    setAppointmentsStatus("loading");
+    setAppointmentsError("");
+    try {
+      const data = await getOwnerBookings();
+      setAppointments(Array.isArray(data) ? data : []);
+      setAppointmentsStatus("ready");
+    } catch (error) {
+      setAppointmentsError(getApiError(error).message);
+      setAppointmentsStatus("error");
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    getOwnerBookings()
+      .then((data) => {
+        if (!active) return;
+        setAppointments(Array.isArray(data) ? data : []);
+        setAppointmentsStatus("ready");
+      })
+      .catch((error) => {
+        if (!active) return;
+        setAppointmentsError(getApiError(error).message);
+        setAppointmentsStatus("error");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const loadTriage = useCallback(async () => {
     setTriageStatus("loading");
@@ -204,10 +215,6 @@ export default function Dashboard() {
     "";
   const firstName = profile?.firstName || displayName;
   const greeting = greetingForHour(new Date().getHours());
-
-  const showComingSoon = (feature) => {
-    setNotice(`${feature} will be available in an upcoming sprint.`);
-  };
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -274,6 +281,16 @@ export default function Dashboard() {
     { label: "Clinic ID", value: clinicId ?? "none" },
   ];
 
+  const upcomingAppointments = appointments
+    .filter((appointment) =>
+      ["CONFIRMED", "HELD"].includes(appointment.status) && appointment.slotDate >= manilaToday())
+    .sort(
+      (a, b) =>
+        (a.slotDate || "").localeCompare(b.slotDate || "") ||
+        (a.slotStartTime || "").localeCompare(b.slotStartTime || ""),
+    )
+    .slice(0, 3);
+
   return (
     <div className="min-h-screen bg-petcare-canvas text-petcare-heading">
       <Navbar />
@@ -333,10 +350,10 @@ export default function Dashboard() {
             description="Healthy routines, happy companions"
           />
           <StatCard
-            value={pad(SAMPLE_APPOINTMENTS.length)}
+            value={appointmentsStatus === "ready" ? pad(upcomingAppointments.length) : "–"}
             shortLabel="Upcoming"
             title="Upcoming appointments"
-            description="Next visit: Monday, 7 December"
+            description="Your next scheduled visits"
           />
           <StatCard
             value={triageStatus === "ready" ? pad(triage.length) : "–"}
@@ -348,52 +365,94 @@ export default function Dashboard() {
 
         <div className="mt-10 grid gap-x-6 gap-y-10 lg:grid-cols-[1.8fr_1fr]">
           <section aria-labelledby="appointments-heading">
-            <SectionHeading>
-              <span id="appointments-heading">Upcoming appointments</span>
-            </SectionHeading>
-            <div className="space-y-4">
-              {SAMPLE_APPOINTMENTS.map((apt) => (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <SectionHeading>
+                <span id="appointments-heading">Upcoming appointments</span>
+              </SectionHeading>
+              <Link
+                to="/appointments"
+                className="rounded-lg px-3 py-2 text-sm font-semibold text-petcare-secondary hover:bg-petcare-sage"
+              >
+                View all appointments
+              </Link>
+            </div>
+            {appointmentsStatus === "loading" && (
+              <p role="status" className="flex items-center gap-3 rounded-xl border border-petcare-border bg-petcare-card p-5 text-sm text-petcare-heading/70">
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                Loading your appointments...
+              </p>
+            )}
+            {appointmentsStatus === "error" && (
+              <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">
+                <p className="font-semibold">We couldn’t load your appointments.</p>
+                <p className="mt-1 text-red-700">{appointmentsError}</p>
+                <button type="button" onClick={loadAppointments} className={`${btnOutline} mt-3 !px-3 !py-2`}>
+                  <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                  Try again
+                </button>
+              </div>
+            )}
+            {appointmentsStatus === "ready" && upcomingAppointments.length === 0 && (
+              <div className="rounded-xl border border-dashed border-petcare-border bg-petcare-card p-5 text-center">
+                <p className="text-base font-semibold text-petcare-heading">No upcoming appointments</p>
+                <p className="mt-1 text-sm text-petcare-heading/70">
+                  Your confirmed visits and active holds will appear here.
+                </p>
+                <Link to="/clinics" className={`${btnPrimary} mt-4`}>
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  Book a visit
+                </Link>
+              </div>
+            )}
+            {appointmentsStatus === "ready" && upcomingAppointments.length > 0 && (
+              <div className="space-y-4">
+                {upcomingAppointments.map((apt) => (
                 <article
-                  key={apt.id}
+                  key={apt.bookingId}
                   className="rounded-xl border border-petcare-border bg-petcare-card p-5"
                 >
                   <div className="flex gap-4">
                     <div className="flex h-16 w-16 shrink-0 flex-col items-center justify-center rounded-lg bg-petcare-sage">
-                      <span className="text-xs font-semibold text-petcare-heading/70">
-                        {apt.weekday}
+                      <span className="text-xs font-semibold uppercase text-petcare-heading/70">
+                        {formatDate(apt.slotDate, { month: "short" })}
                       </span>
-                      <span className="text-2xl font-semibold text-petcare-heading">{apt.day}</span>
+                      <span className="text-2xl font-semibold text-petcare-heading">
+                        {formatDate(apt.slotDate, { day: "2-digit" })}
+                      </span>
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-3">
                         <h3 className="text-base font-semibold text-petcare-heading md:text-lg">
-                          {apt.title}
+                          {apt.petName || "Your pet"} · {apt.reason || "Veterinary visit"}
                         </h3>
                         <span className="hidden shrink-0 items-center gap-1.5 rounded-full bg-petcare-sage px-3 py-1 text-xs font-medium text-petcare-heading sm:inline-flex">
                           <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          {apt.status}
+                          {apt.status === "HELD" ? "Payment pending" : "Confirmed"}
                         </span>
                       </div>
-                      <p className="mt-2 text-sm text-petcare-heading/70">{apt.clinic}</p>
+                      <p className="mt-2 text-sm text-petcare-heading/70">{apt.clinicName}</p>
                     </div>
                   </div>
                   <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                     <div className="space-y-1.5 text-sm text-petcare-heading/70">
-                      <p>{apt.when}</p>
-                      <p>{apt.payment}</p>
+                      <p>{formatDate(apt.slotDate)} · {formatTimeRange(apt.slotStartTime, apt.slotEndTime)} PHT</p>
+                      <p>
+                        {apt.paymentStatus === "PAID"
+                          ? "Paid via Maya"
+                          : `Payment ${apt.status === "HELD" ? "due" : "status"} · ${apt.paymentStatus || "UNPAID"}`}
+                      </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => showComingSoon("Booking details")}
+                    <Link
+                      to="/appointments"
                       className={`${btnOutline} w-full sm:w-auto`}
                     >
-                      View booking
-                      <ArrowRight className="h-4 w-4 sm:hidden" aria-hidden="true" />
-                    </button>
+                      View appointments
+                    </Link>
                   </div>
                 </article>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </section>
 
           <section aria-labelledby="pets-heading">

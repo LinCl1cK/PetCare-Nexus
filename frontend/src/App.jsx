@@ -15,6 +15,8 @@ const AdminClinicSettings = lazy(() => import("./pages/AdminClinicSettings"));
 const AdminSlots = lazy(() => import("./pages/AdminSlots"));
 const BookAppointment = lazy(() => import("./pages/BookAppointment"));
 const BookingReturn = lazy(() => import("./pages/BookingReturn"));
+const MyAppointments = lazy(() => import("./pages/MyAppointments"));
+const AdminAppointments = lazy(() => import("./pages/AdminAppointments"));
 
 function AdminVerify() {
   return (
@@ -98,6 +100,22 @@ export default function App() {
               element={
                 <ProtectedRoute allowedRoles={["OWNER"]}>
                   <BookingReturn />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/appointments"
+              element={
+                <ProtectedRoute allowedRoles={["OWNER"]}>
+                  <MyAppointments />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/appointments"
+              element={
+                <ProtectedRoute allowedRoles={["CLINIC_ADMIN"]}>
+                  <AdminAppointments />
                 </ProtectedRoute>
               }
             />
