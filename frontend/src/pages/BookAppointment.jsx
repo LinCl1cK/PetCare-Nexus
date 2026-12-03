@@ -12,7 +12,7 @@ import {
   manilaToday,
 } from "../components/booking/bookingUtils";
 import { formatPeso } from "../components/clinic/clinicUtils";
-import { getBooking, holdBooking, releaseBooking } from "../services/bookingApi";
+import { createCheckoutSession, getBooking, holdBooking, releaseBooking } from "../services/bookingApi";
 import { getPets } from "../services/petApi";
 import { getPublicClinicSlots } from "../services/slotApi";
 
@@ -366,7 +366,7 @@ function SelectStep({ clinicId, clinic, triageSessionId, form, onFormChange, onH
 function HeldStep({ booking, clinic, onExpired, onReleased, onStale }) {
   const [releasing, setReleasing] = useState(false);
   const [error, setError] = useState(null);
-  const [paymentNotice, setPaymentNotice] = useState(false);
+  const [redirecting, setRedirecting] = useState(false);
 
   const handleRelease = async () => {
     setReleasing(true);
@@ -381,6 +381,31 @@ function HeldStep({ booking, clinic, onExpired, onReleased, onStale }) {
       } else {
         setError(errorMessage(err, "We couldn't release this hold. Please try again."));
       }
+    }
+  };
+
+  const handleCheckout = async () => {
+    setRedirecting(true);
+    setError(null);
+    try {
+      const res = await createCheckoutSession(booking.bookingId);
+      if (!res?.checkoutUrl) {
+        throw new Error("Missing checkout URL");
+      }
+      // Stay in the loading state: the browser is leaving for Maya.
+      window.location.assign(res.checkoutUrl);
+    } catch (err) {
+      const code = errorCode(err);
+      if (code === "HOLD_EXPIRED") {
+        onExpired();
+        return;
+      }
+      if (code === "BOOKING_NOT_HELD") {
+        onStale();
+        return;
+      }
+      setRedirecting(false);
+      setError(errorMessage(err, "We couldn't open Maya Checkout. Please try again."));
     }
   };
 
@@ -405,15 +430,16 @@ function HeldStep({ booking, clinic, onExpired, onReleased, onStale }) {
             {error}
           </p>
         )}
-        <button type="button" onClick={() => setPaymentNotice(true)} disabled={releasing} className={primaryButton}>
-          Proceed to Payment
+        <button
+          type="button"
+          onClick={handleCheckout}
+          disabled={releasing || redirecting}
+          className={primaryButton}
+        >
+          {redirecting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+          {redirecting ? "Redirecting to Maya Checkout..." : "Proceed to Payment"}
         </button>
-        {paymentNotice && (
-          <p role="status" className="rounded-lg bg-petcare-sage px-3 py-2 text-sm">
-            Online payment checkout opens in Sprint 6
-          </p>
-        )}
-        <button type="button" onClick={handleRelease} disabled={releasing} className={secondaryButton}>
+        <button type="button" onClick={handleRelease} disabled={releasing || redirecting} className={secondaryButton}>
           {releasing && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
           Release Hold
         </button>
