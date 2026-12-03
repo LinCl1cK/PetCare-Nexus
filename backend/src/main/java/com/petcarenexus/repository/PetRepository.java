@@ -63,6 +63,16 @@ public class PetRepository {
         await(firestore.collection(COLLECTION).document(petId).delete());
     }
 
+    /** Reference for transactional reads owned by a caller. */
+    public DocumentReference documentRef(String petId) {
+        return firestore.collection(COLLECTION).document(petId);
+    }
+
+    /** Maps a snapshot read inside a caller's transaction. */
+    public static PetDto fromSnapshot(DocumentSnapshot snapshot) {
+        return toDto(snapshot);
+    }
+
     private static PetDto toDto(DocumentSnapshot doc) {
         Double weight = doc.getDouble("weightKg");
         return new PetDto(
