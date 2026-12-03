@@ -14,3 +14,13 @@ export async function releaseBooking(bookingId) {
   const { data } = await api.post(`/api/bookings/${encodeURIComponent(bookingId)}/release`);
   return data;
 }
+
+export async function createCheckoutSession(bookingId) {
+  const { data } = await api.post(`/api/bookings/${encodeURIComponent(bookingId)}/checkout`);
+  return data;
+}
+
+export async function verifyBookingPayment(bookingId) {
+  const { data } = await api.post(`/api/bookings/${encodeURIComponent(bookingId)}/verify-payment`);
+  return data;
+}
