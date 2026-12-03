@@ -32,6 +32,20 @@ public class BookingRepository {
         return snapshot.exists() ? Optional.of(fromSnapshot(snapshot)) : Optional.empty();
     }
 
+    /** Single-field equality query only, so no composite index is needed. */
+    public Optional<BookingDto> findByMayaCheckoutId(String checkoutId) {
+        if (checkoutId == null || checkoutId.isBlank()) {
+            return Optional.empty();
+        }
+        QuerySnapshot snapshot = await(collection().whereEqualTo("mayaCheckoutId", checkoutId).get());
+        return snapshot.getDocuments().stream().findFirst().map(BookingRepository::fromSnapshot);
+    }
+
+    /** Records the Maya checkout session created for a booking. */
+    public void saveMayaCheckoutId(String bookingId, String checkoutId) {
+        await(documentRef(bookingId).update("mayaCheckoutId", checkoutId));
+    }
+
     /** Single-field query; expiry is evaluated by the caller in Java. */
     public List<BookingDto> findByStatus(String status) {
         QuerySnapshot snapshot = await(collection().whereEqualTo("status", status).get());
@@ -70,7 +84,10 @@ public class BookingRepository {
                 doc.getString("status"),
                 doc.getString("paymentStatus"),
                 toIso(doc.getTimestamp("holdExpiresAt")),
-                toIso(doc.getTimestamp("createdAt")));
+                toIso(doc.getTimestamp("createdAt")),
+                doc.getString("mayaCheckoutId"),
+                doc.getString("mayaPaymentId"),
+                toIso(doc.getTimestamp("paidAt")));
     }
 
     private static String toIso(Timestamp timestamp) {
