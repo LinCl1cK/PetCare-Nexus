@@ -52,6 +52,18 @@ public class BookingRepository {
         return snapshot.getDocuments().stream().map(BookingRepository::fromSnapshot).toList();
     }
 
+    /** Single-field equality query; filtering and sorting are done by the caller in Java. */
+    public List<BookingDto> findByOwnerId(String ownerId) {
+        QuerySnapshot snapshot = await(collection().whereEqualTo("ownerId", ownerId).get());
+        return snapshot.getDocuments().stream().map(BookingRepository::fromSnapshot).toList();
+    }
+
+    /** Single-field equality query; filtering and sorting are done by the caller in Java. */
+    public List<BookingDto> findByClinicId(String clinicId) {
+        QuerySnapshot snapshot = await(collection().whereEqualTo("clinicId", clinicId).get());
+        return snapshot.getDocuments().stream().map(BookingRepository::fromSnapshot).toList();
+    }
+
     public DocumentReference documentRef(String bookingId) {
         return collection().document(bookingId);
     }
@@ -87,7 +99,13 @@ public class BookingRepository {
                 toIso(doc.getTimestamp("createdAt")),
                 doc.getString("mayaCheckoutId"),
                 doc.getString("mayaPaymentId"),
-                toIso(doc.getTimestamp("paidAt")));
+                toIso(doc.getTimestamp("paidAt")),
+                doc.getString("ownerName"),
+                doc.getString("ownerEmail"),
+                doc.getString("cancelledBy"),
+                doc.getString("cancellationReason"),
+                toIso(doc.getTimestamp("cancelledAt")),
+                toIso(doc.getTimestamp("completedAt")));
     }
 
     private static String toIso(Timestamp timestamp) {
