@@ -9,6 +9,7 @@ const ClinicLocator = lazy(() => import("./pages/ClinicLocator"));
 const Login = lazy(() => import("./pages/Login"));
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const MyPets = lazy(() => import("./pages/MyPets"));
+const TeleTriage = lazy(() => import("./pages/TeleTriage"));
 const AdminClinicSetup = lazy(() => import("./pages/AdminClinicSetup"));
 const AdminClinicSettings = lazy(() => import("./pages/AdminClinicSettings"));
 
@@ -70,6 +71,14 @@ export default function App() {
               element={
                 <ProtectedRoute allowedRoles={["OWNER"]}>
                   <MyPets />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/triage"
+              element={
+                <ProtectedRoute allowedRoles={["OWNER"]}>
+                  <TeleTriage />
                 </ProtectedRoute>
               }
             />

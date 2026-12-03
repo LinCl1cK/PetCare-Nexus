@@ -18,15 +18,17 @@ import {
 import { useAuth } from "../hooks/useAuth";
 import { pingAdmin } from "../services/meApi";
 import { getPets } from "../services/petApi";
+import { getTriageHistory } from "../services/triageApi";
 import { getApiError } from "../utils/apiErrors";
 import Navbar from "../components/Navbar";
 import PetAvatar from "../components/pets/PetAvatar";
 import PetFormModal from "../components/pets/PetFormModal";
 import PetProfileModal from "../components/pets/PetProfileModal";
 import { formatAge } from "../components/pets/petUtils";
+import { formatTriageDate, symptomTitle } from "../components/triage/triageUtils";
 
-// Sample data for the owner dashboard layout. Pets are loaded from the API; replace the rest
-// as the appointments, triage and payments endpoints become available.
+// Sample data for the owner dashboard layout. Pets and triage results are loaded from the API;
+// replace the rest as the appointments and payments endpoints become available.
 const SAMPLE_APPOINTMENTS = [
   {
     id: "apt-1",
@@ -48,12 +50,6 @@ const SAMPLE_APPOINTMENTS = [
     payment: "₱450 · Paid via card",
     status: "Confirmed",
   },
-];
-
-const SAMPLE_TRIAGE = [
-  { id: "tri-1", pet: "Milo", summary: "Low appetite", date: "6 Dec", level: "URGENT" },
-  { id: "tri-2", pet: "Luna", summary: "Itchy skin", date: "3 Dec", level: "ROUTINE" },
-  { id: "tri-3", pet: "Milo", summary: "Breathing concern", date: "12 Nov", level: "EMERGENCY" },
 ];
 
 const SAMPLE_PAYMENTS = [
@@ -78,7 +74,7 @@ function pad(count) {
 }
 
 function TriageBadge({ level }) {
-  const style = TRIAGE_STYLES[level];
+  const style = TRIAGE_STYLES[level] ?? TRIAGE_STYLES.ROUTINE;
   const Icon = style.icon;
   return (
     <span
@@ -125,6 +121,10 @@ export default function Dashboard() {
   const [petsError, setPetsError] = useState("");
   const [petModal, setPetModal] = useState(null); // { type: "view" | "edit", pet }
 
+  const [triage, setTriage] = useState([]);
+  const [triageStatus, setTriageStatus] = useState("loading");
+  const [triageError, setTriageError] = useState("");
+
   const loadPets = useCallback(async () => {
     setPetsStatus("loading");
     setPetsError("");
@@ -159,6 +159,37 @@ export default function Dashboard() {
   const retryLoadPets = () => {
     loadPets();
   };
+
+  const loadTriage = useCallback(async () => {
+    setTriageStatus("loading");
+    setTriageError("");
+    try {
+      const data = await getTriageHistory(3);
+      setTriage(Array.isArray(data) ? data : []);
+      setTriageStatus("ready");
+    } catch (error) {
+      setTriageError(getApiError(error).message);
+      setTriageStatus("error");
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    getTriageHistory(3)
+      .then((data) => {
+        if (!active) return;
+        setTriage(Array.isArray(data) ? data : []);
+        setTriageStatus("ready");
+      })
+      .catch((error) => {
+        if (!active) return;
+        setTriageError(getApiError(error).message);
+        setTriageStatus("error");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handlePetSaved = async (saved) => {
     const wasCreated = petModal?.type === "create";
@@ -308,7 +339,7 @@ export default function Dashboard() {
             description="Next visit: Monday, 7 December"
           />
           <StatCard
-            value={pad(SAMPLE_TRIAGE.length)}
+            value={triageStatus === "ready" ? pad(triage.length) : "–"}
             shortLabel="Triage checks"
             title="Recent triage checks"
             description="Guidance when you need it"
@@ -466,25 +497,79 @@ export default function Dashboard() {
           </section>
 
           <section aria-labelledby="triage-heading">
-            <SectionHeading>
-              <span id="triage-heading">Recent triage results</span>
-            </SectionHeading>
-            <div className="divide-y divide-petcare-border rounded-xl border border-petcare-border bg-petcare-card">
-              {SAMPLE_TRIAGE.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-center justify-between gap-4 px-5 py-4 md:grid md:grid-cols-[96px_1fr_72px_auto]"
-                >
-                  <div>
-                    <p className="text-sm font-semibold text-petcare-heading">{item.pet}</p>
-                    <p className="mt-0.5 text-xs text-petcare-heading/60 md:hidden">{item.date}</p>
-                  </div>
-                  <p className="hidden text-sm text-petcare-heading/70 md:block">{item.summary}</p>
-                  <p className="hidden text-sm text-petcare-heading/70 md:block">{item.date}</p>
-                  <TriageBadge level={item.level} />
-                </div>
-              ))}
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <h2
+                id="triage-heading"
+                className="text-xl font-semibold text-petcare-heading md:text-2xl"
+              >
+                Recent triage results
+              </h2>
+              <Link to="/triage" className={`${btnPrimary} !px-3 !py-2`}>
+                Start triage
+              </Link>
             </div>
+
+            {triageStatus === "loading" && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex items-center gap-3 rounded-xl border border-petcare-border bg-petcare-card p-5 text-sm text-petcare-heading/70"
+              >
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                Loading triage results...
+              </div>
+            )}
+
+            {triageStatus === "error" && (
+              <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">
+                <p className="font-semibold">We couldn’t load your triage results.</p>
+                <p className="mt-1 text-red-700">{triageError}</p>
+                <button type="button" onClick={loadTriage} className={`${btnOutline} mt-3 !px-3 !py-2`}>
+                  <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                  Try again
+                </button>
+              </div>
+            )}
+
+            {triageStatus === "ready" && triage.length === 0 && (
+              <div className="rounded-xl border border-dashed border-petcare-border bg-petcare-card p-5 text-center">
+                <p className="text-base font-semibold text-petcare-heading">No triage checks yet</p>
+                <p className="mt-1 text-sm text-petcare-heading/70">
+                  Describe your pet’s symptoms to get guidance on how urgently to see a vet.
+                </p>
+                <Link to="/triage" className={`${btnPrimary} mt-4`}>
+                  Start triage
+                </Link>
+              </div>
+            )}
+
+            {triageStatus === "ready" && triage.length > 0 && (
+              <div className="divide-y divide-petcare-border overflow-hidden rounded-xl border border-petcare-border bg-petcare-card">
+                {triage.map((item) => (
+                  <Link
+                    key={item.sessionId}
+                    to={`/triage?session=${encodeURIComponent(item.sessionId)}`}
+                    className="flex items-center justify-between gap-4 px-5 py-4 transition hover:bg-petcare-sage/60 focus:outline-none focus-visible:bg-petcare-sage/60 md:grid md:grid-cols-[96px_1fr_72px_auto]"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-petcare-heading">
+                        {item.petName || item.species}
+                      </p>
+                      <p className="mt-0.5 text-xs text-petcare-heading/60 md:hidden">
+                        {formatTriageDate(item.createdAt, { short: true })}
+                      </p>
+                    </div>
+                    <p className="hidden truncate text-sm text-petcare-heading/70 md:block">
+                      {symptomTitle(item.symptoms, 32)}
+                    </p>
+                    <p className="hidden text-sm text-petcare-heading/70 md:block">
+                      {formatTriageDate(item.createdAt, { short: true })}
+                    </p>
+                    <TriageBadge level={item.urgency} />
+                  </Link>
+                ))}
+              </div>
+            )}
           </section>
 
           <section aria-labelledby="payments-heading">

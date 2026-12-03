@@ -1,25 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, NavLink } from "react-router-dom";
+import { Link, NavLink, useLocation } from "react-router-dom";
 import { ChevronDown, LogOut, Menu, PawPrint, X } from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
 
-function Brand() {
+function Brand({ to = "/dashboard" }) {
   return (
-    <Link to="/dashboard" className="flex items-center gap-3 text-white">
+    <Link to={to} className="flex items-center gap-3 text-white">
       <PawPrint className="h-5 w-5" aria-hidden="true" />
       <span className="text-lg font-semibold tracking-tight md:text-xl">PetCare Nexus</span>
     </Link>
-  );
-}
-
-function ComingSoonItem({ label, className = "" }) {
-  return (
-    <span
-      title="Coming soon"
-      className={`cursor-default text-sm font-medium text-white/90 transition hover:text-white ${className}`}
-    >
-      {label}
-    </span>
   );
 }
 
@@ -27,6 +16,14 @@ function ClinicsLink({ mobile = false, onClick }) {
   return (
     <NavItem to="/clinics" mobile={mobile} onClick={onClick}>
       Find a clinic
+    </NavItem>
+  );
+}
+
+function TriageLink({ mobile = false, onClick }) {
+  return (
+    <NavItem to="/triage" mobile={mobile} onClick={onClick}>
+      AI tele-triage
     </NavItem>
   );
 }
@@ -76,6 +73,7 @@ function getRoleLinks(role, clinicId) {
 
 export default function Navbar({ onLoginClick, onRegisterClick }) {
   const { firebaseUser, role, clinicId, logout } = useAuth();
+  const { pathname } = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -110,6 +108,29 @@ export default function Navbar({ onLoginClick, onRegisterClick }) {
 
   const roleLinks = getRoleLinks(role, clinicId);
   const workspaceLabel = role === "CLINIC_ADMIN" ? "Clinic workspace" : "Owner workspace";
+  const authPage = pathname === "/login" || (!firebaseUser && (onLoginClick || onRegisterClick));
+
+  if (authPage) {
+    return (
+      <header className="bg-petcare-primary">
+        <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4 md:h-20 md:px-8">
+          <Brand to="/clinics" />
+          <div className="ml-auto flex items-center gap-2 md:gap-4">
+            <PublicAction
+              label="Log in"
+              onClick={onLoginClick}
+              className="rounded-lg bg-petcare-card px-4 py-2 text-sm font-semibold text-petcare-primary transition hover:bg-petcare-sage md:px-5 md:py-3"
+            />
+            <PublicAction
+              label="Register"
+              onClick={onRegisterClick}
+              className="rounded-lg bg-petcare-sage px-4 py-2 text-sm font-semibold text-petcare-primary transition hover:bg-petcare-card md:px-5 md:py-3"
+            />
+          </div>
+        </div>
+      </header>
+    );
+  }
 
   if (!firebaseUser) {
     return (
@@ -118,7 +139,6 @@ export default function Navbar({ onLoginClick, onRegisterClick }) {
           <Brand />
           <nav className="ml-6 hidden items-center gap-6 md:ml-12 md:flex lg:ml-20">
             <ClinicsLink />
-            <ComingSoonItem label="AI tele-triage" />
           </nav>
           <div className="ml-auto flex items-center gap-2 md:gap-4">
             <NavLink
@@ -132,7 +152,7 @@ export default function Navbar({ onLoginClick, onRegisterClick }) {
               Find a clinic
             </NavLink>
             <PublicAction
-              label="Log In"
+              label="Log in"
               onClick={onLoginClick}
               className="rounded-lg bg-petcare-card px-4 py-2 text-sm font-semibold text-petcare-primary transition hover:bg-petcare-sage md:px-5 md:py-3"
             />
@@ -153,12 +173,12 @@ export default function Navbar({ onLoginClick, onRegisterClick }) {
         <Brand />
 
         <nav className="ml-6 hidden items-center gap-2 md:ml-10 md:flex lg:ml-16">
-          {role === "OWNER" ? (
-            <ClinicsLink />
-          ) : (
-            <ComingSoonItem label="Find a clinic" className="px-4 py-2" />
+          {role === "OWNER" && (
+            <>
+              <ClinicsLink />
+              <TriageLink />
+            </>
           )}
-          <ComingSoonItem label="AI tele-triage" className="px-4 py-2" />
           {roleLinks.map((item) => (
             <NavItem key={item.to} to={item.to}>
               {item.label}
@@ -233,12 +253,12 @@ export default function Navbar({ onLoginClick, onRegisterClick }) {
       {mobileOpen && (
         <div className="border-t border-petcare-secondary/40 px-4 pb-4 pt-2 md:hidden">
           <div className="flex flex-col gap-1">
-            {role === "OWNER" ? (
-              <ClinicsLink mobile onClick={() => setMobileOpen(false)} />
-            ) : (
-              <ComingSoonItem label="Find a clinic" className="rounded-lg px-3 py-3" />
+            {role === "OWNER" && (
+              <>
+                <ClinicsLink mobile onClick={() => setMobileOpen(false)} />
+                <TriageLink mobile onClick={() => setMobileOpen(false)} />
+              </>
             )}
-            <ComingSoonItem label="AI tele-triage" className="rounded-lg px-3 py-3" />
             {roleLinks.map((item) => (
               <NavItem key={item.to} to={item.to} mobile onClick={() => setMobileOpen(false)}>
                 {item.label}
