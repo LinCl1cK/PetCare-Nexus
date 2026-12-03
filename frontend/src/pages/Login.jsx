@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Navigate } from "react-router-dom";
+import { Navigate, useLocation } from "react-router-dom";
 import { sendPasswordResetEmail } from "firebase/auth";
 import { AlertCircle, Check, Loader2 } from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
@@ -11,6 +11,7 @@ import Navbar from "../components/Navbar";
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function Login() {
+  const location = useLocation();
   const {
     firebaseUser,
     role,
@@ -47,6 +48,15 @@ export default function Login() {
       : role === "OWNER"
         ? "/dashboard"
         : null;
+  const requestedLocation = location.state?.from;
+  const returnToBooking =
+    role === "OWNER" &&
+    typeof requestedLocation?.pathname === "string" &&
+    requestedLocation.pathname.startsWith("/book/");
+  const redirectDestination = returnToBooking
+    ? { pathname: requestedLocation.pathname, search: requestedLocation.search || "" }
+    : authenticatedDestination;
+  const redirectState = returnToBooking ? requestedLocation.state : undefined;
 
   const completingAdminRegistration = isRegister && isAdminTab && submitting;
   if (
@@ -56,7 +66,7 @@ export default function Login() {
     authenticatedDestination &&
     !completingAdminRegistration
   ) {
-    return <Navigate to={authenticatedDestination} replace />;
+    return <Navigate to={redirectDestination} state={redirectState} replace />;
   }
 
   const resetMessages = () => {

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Navigate, useLocation } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import { ArrowRight, CheckCircle2, Loader2, MapPin, RefreshCw, X } from "lucide-react";
 import Navbar from "../components/Navbar";
 import { Card, FeeInput } from "../components/clinic/ClinicUi";
 import MapPreview from "../components/clinic/MapPreview";
 import OpeningHoursEditor from "../components/clinic/OpeningHoursEditor";
-import SpecialtiesInput from "../components/clinic/SpecialtiesInput";
+import SpecialtySelector from "../components/clinic/SpecialtySelector";
 import {
   buildPatchPayload,
   formFromClinic,
@@ -26,14 +26,16 @@ const SERVER_FIELDS = ["name", "address", "consultationFee", "specialties", "ext
 function OperationsTabs() {
   const inactive =
     "cursor-default rounded-lg px-4 py-2.5 text-sm font-medium text-petcare-heading/70";
+  const link =
+    "rounded-lg px-4 py-2.5 text-sm font-medium text-petcare-heading/70 hover:bg-petcare-sage";
   return (
     <nav aria-label="Clinic operations" className="mt-6 flex flex-wrap gap-1">
       <span className={inactive} title="Coming soon" aria-disabled="true">
         Bookings
       </span>
-      <span className={inactive} title="Coming soon" aria-disabled="true">
+      <Link to="/admin/slots" className={link}>
         Slot manager
-      </span>
+      </Link>
       <span
         aria-current="page"
         className="rounded-lg bg-petcare-sage px-4 py-2.5 text-sm font-semibold text-petcare-heading"
@@ -377,15 +379,20 @@ export default function AdminClinicSettings() {
                 </Card>
 
                 <Card title="Specialties">
-                  <Field id="settings-specialties" label="Clinic specialties" optionalLabel="(optional)">
-                    <SpecialtiesInput
-                      id="settings-specialties"
+                  <Field
+                    id="settings-specialties"
+                    label="Clinic specialties"
+                    optionalLabel="(optional)"
+                    error={errors.specialties}
+                  >
+                    <SpecialtySelector
                       value={form.specialties}
                       onChange={(specialties) => {
                         setForm((current) => ({ ...current, specialties }));
                         setNotice(null);
                       }}
-                      error={errors.specialties}
+                      max={5}
+                      disabled={saving}
                     />
                   </Field>
                 </Card>
