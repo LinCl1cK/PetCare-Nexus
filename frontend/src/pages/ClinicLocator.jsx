@@ -12,15 +12,69 @@ import {
   Search,
   X,
 } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import Navbar from "../components/Navbar";
 import ClinicCard, { OpenPill } from "../components/clinic/ClinicCard";
 import MapView from "../components/clinic/MapView";
 import { directionsUrl, formatDistance, formatPeso, todayHoursLabel } from "../components/clinic/clinicUtils";
+import { URGENCY_META, normalizeUrgency } from "../components/triage/triageUtils";
 import { useGeolocation } from "../hooks/useGeolocation";
 import { geocodeAddress, searchClinics } from "../services/clinicApi";
 
 const RADIUS_OPTIONS = [5, 10, 15, 25];
 const DEFAULT_RADIUS = 15;
+
+/** Reads the deep link written by the triage page: /clinics?urgency=EMERGENCY&q=Emergency%20Care */
+function readTriageContext(params) {
+  const urgency = normalizeUrgency(params.get("urgency"));
+  if (!urgency) return null;
+  return { urgency, q: (params.get("q") || "").trim().slice(0, 100) };
+}
+
+function TriageContextBanner({ context, canClearFilter, onClearFilter, onDismiss }) {
+  const meta = URGENCY_META[context.urgency];
+  const Icon = meta.icon;
+  const tone =
+    context.urgency === "EMERGENCY"
+      ? "bg-triage-emergency-bg text-triage-emergency-text"
+      : context.urgency === "URGENT"
+        ? "bg-triage-urgent-bg text-triage-urgent-text"
+        : "bg-triage-routine-bg text-triage-routine-text";
+  return (
+    <div role="status" className={`rounded-xl p-4 ${tone}`}>
+      <div className="flex items-start gap-3">
+        <Icon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+        <div className="min-w-0 flex-1 text-sm">
+          <p className="font-semibold">
+            {context.q
+              ? `Showing clinics matching ${context.q} for your ${context.urgency} triage assessment`
+              : `Showing nearby clinics for your ${context.urgency} triage assessment`}
+          </p>
+          {context.urgency === "EMERGENCY" && (
+            <p className="mt-1">Call ahead to confirm the clinic can see emergencies right now.</p>
+          )}
+          {canClearFilter && (
+            <button
+              type="button"
+              onClick={onClearFilter}
+              className="mt-2 font-semibold underline focus:outline-none focus-visible:ring-2 focus-visible:ring-current"
+            >
+              Show all clinics
+            </button>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label="Dismiss triage message"
+          className="-mr-1 -mt-1 rounded-lg p-1.5 transition hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-current"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+    </div>
+  );
+}
 
 function useDebounced(value, delayMs) {
   const [debounced, setDebounced] = useState(value);
@@ -145,10 +199,12 @@ function ClinicDetail({ clinic, onClose }) {
 export default function ClinicLocator() {
   const geo = useGeolocation();
   const { requestLocation } = geo;
+  const [searchParams] = useSearchParams();
+  const [triageContext, setTriageContext] = useState(() => readTriageContext(searchParams));
 
   const [manualOrigin, setManualOrigin] = useState(null);
   const [address, setAddress] = useState("");
-  const [keyword, setKeyword] = useState("");
+  const [keyword, setKeyword] = useState(() => (searchParams.get("q") || "").trim().slice(0, 100));
   const [openNow, setOpenNow] = useState(false);
   const [radiusKm, setRadiusKm] = useState(DEFAULT_RADIUS);
 
@@ -422,6 +478,18 @@ export default function ClinicLocator() {
             aria-label="Clinic results"
             className={`${mobileView === "list" ? "block" : "hidden"} w-full space-y-4 px-4 py-4 pb-24 lg:block lg:w-[440px] lg:shrink-0 lg:overflow-y-auto lg:border-r lg:border-petcare-border lg:px-5 lg:pb-6`}
           >
+          {triageContext && (
+            <TriageContextBanner
+              context={triageContext}
+              canClearFilter={Boolean(keyword.trim())}
+              onClearFilter={() => {
+                setKeyword("");
+                setTriageContext(null);
+              }}
+              onDismiss={() => setTriageContext(null)}
+            />
+          )}
+
           {locationBlocked && (
             <div role="status" className="rounded-xl bg-petcare-sage p-4">
               <p className="text-sm font-semibold text-petcare-primary">{blockedTitle}</p>
