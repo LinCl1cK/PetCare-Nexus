@@ -24,15 +24,13 @@ import { fieldErrorsFromDetails, getApiError } from "../utils/apiErrors";
 const SERVER_FIELDS = ["name", "address", "consultationFee", "specialties", "externalClinicCode"];
 
 function OperationsTabs() {
-  const inactive =
-    "cursor-default rounded-lg px-4 py-2.5 text-sm font-medium text-petcare-heading/70";
   const link =
     "rounded-lg px-4 py-2.5 text-sm font-medium text-petcare-heading/70 hover:bg-petcare-sage";
   return (
     <nav aria-label="Clinic operations" className="mt-6 flex flex-wrap gap-1">
-      <span className={inactive} title="Coming soon" aria-disabled="true">
+      <Link to="/admin/appointments" className={link}>
         Bookings
-      </span>
+      </Link>
       <Link to="/admin/slots" className={link}>
         Slot manager
       </Link>

@@ -24,3 +24,15 @@ export async function verifyBookingPayment(bookingId) {
   const { data } = await api.post(`/api/bookings/${encodeURIComponent(bookingId)}/verify-payment`);
   return data;
 }
+
+export async function getOwnerBookings() {
+  const { data } = await api.get("/api/bookings");
+  return data;
+}
+
+export async function cancelOwnerBooking(bookingId, reason) {
+  const { data } = await api.post(`/api/bookings/${encodeURIComponent(bookingId)}/cancel`, {
+    reason: typeof reason === "string" ? reason.trim() : reason,
+  });
+  return data;
+}
