@@ -5,7 +5,7 @@ import Navbar from "../components/Navbar";
 import { Card, FeeInput } from "../components/clinic/ClinicUi";
 import MapPreview from "../components/clinic/MapPreview";
 import OpeningHoursEditor from "../components/clinic/OpeningHoursEditor";
-import SpecialtiesInput from "../components/clinic/SpecialtiesInput";
+import SpecialtySelector from "../components/clinic/SpecialtySelector";
 import {
   buildCreatePayload,
   emptyClinicForm,
@@ -270,12 +270,17 @@ export default function AdminClinicSetup() {
                   />
                 </Field>
 
-                <Field id="clinic-specialties" label="Specialties" optionalLabel="(optional)">
-                  <SpecialtiesInput
-                    id="clinic-specialties"
+                <Field
+                  id="clinic-specialties"
+                  label="Specialties"
+                  optionalLabel="(optional)"
+                  error={errors.specialties}
+                >
+                  <SpecialtySelector
                     value={form.specialties}
                     onChange={(specialties) => setForm((current) => ({ ...current, specialties }))}
-                    error={errors.specialties}
+                    max={5}
+                    disabled={formLocked}
                   />
                 </Field>
 

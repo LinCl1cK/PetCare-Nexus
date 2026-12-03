@@ -12,7 +12,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import Navbar from "../components/Navbar";
 import ClinicCard, { OpenPill } from "../components/clinic/ClinicCard";
 import MapView from "../components/clinic/MapView";
@@ -112,8 +112,13 @@ function SkeletonCard() {
   );
 }
 
-function ClinicDetail({ clinic, onClose }) {
-  const [slotNotice, setSlotNotice] = useState(false);
+function ClinicDetail({ clinic, triageSessionId, onClose }) {
+  const navigate = useNavigate();
+
+  const openBooking = () => {
+    const query = triageSessionId ? `?${new URLSearchParams({ triageSessionId })}` : "";
+    navigate(`/book/${clinic.clinicId}${query}`, { state: { clinic } });
+  };
 
   return (
     <aside
@@ -181,16 +186,11 @@ function ClinicDetail({ clinic, onClose }) {
         </a>
         <button
           type="button"
-          onClick={() => setSlotNotice(true)}
+          onClick={openBooking}
           className="w-full rounded-lg bg-petcare-primary px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-petcare-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-petcare-secondary focus-visible:ring-offset-2"
         >
           Select Time Slot
         </button>
-        {slotNotice && (
-          <p role="status" className="rounded-lg bg-petcare-sage px-3 py-2 text-sm text-petcare-heading">
-            Online slot booking opens in Sprint 5
-          </p>
-        )}
       </div>
     </aside>
   );
@@ -621,6 +621,7 @@ export default function ClinicLocator() {
             <ClinicDetail
               key={selectedClinic.clinicId}
               clinic={selectedClinic}
+              triageSessionId={searchParams.get("triageSessionId")}
               onClose={() => setSelectedId(null)}
             />
           )}

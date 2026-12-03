@@ -38,10 +38,10 @@ export function normalizeUrgency(value) {
 /** Deep link into the Clinic Locator. General Practice means a plain search with no keyword. */
 export function clinicLinkFor(result) {
   const specialty = result.recommendedSpecialty?.trim();
-  if (!specialty || specialty === "General Practice") {
-    return `/clinics?urgency=${result.urgency}`;
-  }
-  return `/clinics?urgency=${result.urgency}&q=${encodeURIComponent(specialty)}`;
+  const params = new URLSearchParams({ urgency: result.urgency });
+  if (specialty && specialty !== "General Practice") params.set("q", specialty);
+  if (result.sessionId) params.set("triageSessionId", result.sessionId);
+  return `/clinics?${params.toString()}`;
 }
 
 const TIME_ZONE = "Asia/Manila";

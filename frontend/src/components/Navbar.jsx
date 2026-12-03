@@ -62,9 +62,12 @@ function NavItem({ to, children, mobile = false, onClick }) {
 
 function getRoleLinks(role, clinicId) {
   if (role === "CLINIC_ADMIN") {
-    return clinicId
-      ? [{ to: "/admin/clinic/settings", label: "Clinic settings" }]
-      : [{ to: "/admin/clinic/setup", label: "Clinic setup" }];
+    return [
+      { to: "/admin/slots", label: "Time slots" },
+      clinicId
+        ? { to: "/admin/clinic/settings", label: "Clinic settings" }
+        : { to: "/admin/clinic/setup", label: "Clinic setup" },
+    ];
   }
   const links = [{ to: "/dashboard", label: "My dashboard" }];
   if (role === "OWNER") links.push({ to: "/pets", label: "My pets" });
