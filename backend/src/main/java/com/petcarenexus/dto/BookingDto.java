@@ -21,4 +21,21 @@ public record BookingDto(
         String createdAt,
         String mayaCheckoutId,
         String mayaPaymentId,
-        String paidAt) {}
+        String paidAt,
+        String ownerName,
+        String ownerEmail,
+        String cancelledBy,
+        String cancellationReason,
+        String cancelledAt,
+        String completedAt) {
+
+    /** Copy with the owner snapshot fields replaced (used to enrich legacy Sprint 5-6 bookings). */
+    public BookingDto withOwner(String name, String email) {
+        return new BookingDto(
+                bookingId, ownerId, clinicId, clinicName, petId, petName, petvaxShareCode,
+                slotId, slotDate, slotStartTime, slotEndTime, reason, triageSessionId,
+                consultationFee, status, paymentStatus, holdExpiresAt, createdAt,
+                mayaCheckoutId, mayaPaymentId, paidAt,
+                name, email, cancelledBy, cancellationReason, cancelledAt, completedAt);
+    }
+}

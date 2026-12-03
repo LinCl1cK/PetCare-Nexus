@@ -29,11 +29,15 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.function.Consumer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -42,8 +46,12 @@ import org.springframework.stereotype.Service;
 public class BookingService {
 
     static final Duration HOLD_DURATION = Duration.ofMinutes(15);
+    static final String CANCELLED_BY_OWNER = "OWNER";
+    static final String CANCELLED_BY_ADMIN = "CLINIC_ADMIN";
+
     private static final int MIN_REASON = 3;
     private static final int MAX_REASON = 300;
+    private static final int MAX_CANCEL_REASON = 300;
     private static final double MIN_CHECKOUT_FEE = 1.00d;
 
     private final BookingRepository bookingRepository;
@@ -70,7 +78,16 @@ public class BookingService {
         this.frontendBaseUrl = frontendBaseUrl == null ? "" : frontendBaseUrl.trim().replaceAll("/+$", "");
     }
 
+    /** Kept for callers that only have the uid; the owner email then comes from {@code users/{uid}}. */
     public BookingDto holdSlot(String ownerUid, HoldBookingRequest request) {
+        return holdSlot(ownerUid, null, request);
+    }
+
+    /**
+     * @param authEmail the authenticated user's email ({@code AuthUser.email()}); used for the
+     *                  {@code ownerEmail} snapshot when the user document has none. May be null.
+     */
+    public BookingDto holdSlot(String ownerUid, String authEmail, HoldBookingRequest request) {
         if (request == null) {
             throw ManilaTime.invalid("A request body is required.");
         }
@@ -85,6 +102,9 @@ public class BookingService {
         String triageSessionId = request.triageSessionId() == null || request.triageSessionId().isBlank()
                 ? null
                 : requireId(request.triageSessionId().trim(), "triageSessionId");
+
+        // Snapshot the owner's identity onto the booking so the clinic queue never needs a join.
+        OwnerSnapshot owner = resolveOwner(ownerUid, authEmail);
 
         DocumentReference petRef = petRepository.documentRef(petId);
         DocumentReference clinicRef = clinicRepository.documentRef(clinicId);
@@ -135,6 +155,8 @@ public class BookingService {
 
             Map<String, Object> booking = new HashMap<>();
             booking.put("ownerId", ownerUid);
+            booking.put("ownerName", owner.name());
+            booking.put("ownerEmail", owner.email());
             booking.put("clinicId", clinicId);
             booking.put("clinicName", clinic.name());
             booking.put("petId", petId);
@@ -151,6 +173,10 @@ public class BookingService {
             booking.put("paymentStatus", PaymentStatus.UNPAID.name());
             booking.put("holdExpiresAt", holdExpiresAt);
             booking.put("createdAt", FieldValue.serverTimestamp());
+            booking.put("cancelledBy", null);
+            booking.put("cancellationReason", null);
+            booking.put("cancelledAt", null);
+            booking.put("completedAt", null);
             tx.create(bookingRef, booking);
             return null;
         };
@@ -164,6 +190,20 @@ public class BookingService {
         BookingDto booking = findExisting(bookingId);
         requireOwner(ownerUid, booking);
         return booking;
+    }
+
+    /**
+     * Every booking owned by {@code ownerUid}, newest slot first. Single-field Firestore query;
+     * the ordering is done here so no composite index is required.
+     */
+    public List<BookingDto> getOwnerBookings(String ownerUid) {
+        Comparator<BookingDto> ascending = Comparator
+                .comparing(BookingDto::slotDate, Comparator.nullsFirst(Comparator.<String>naturalOrder()))
+                .thenComparing(BookingDto::slotStartTime, Comparator.nullsFirst(Comparator.<String>naturalOrder()))
+                .thenComparing(BookingDto::createdAt, Comparator.nullsFirst(Comparator.<String>naturalOrder()));
+        return bookingRepository.findByOwnerId(ownerUid).stream()
+                .sorted(ascending.reversed())
+                .toList();
     }
 
     public BookingDto releaseHold(String ownerUid, String bookingId) {
@@ -190,6 +230,62 @@ public class BookingService {
             return null;
         };
         bookingRepository.runInTransaction(work);
+        return findExisting(bookingId);
+    }
+
+    /**
+     * Owner cancellation of a HELD or CONFIRMED booking. A paid booking becomes REFUNDED and a
+     * future slot goes back on sale.
+     */
+    public BookingDto cancelOwnerBooking(String ownerUid, String bookingId, String reason) {
+        String cleanReason = normaliseCancelReason(reason, false);
+        return cancelBooking(bookingId, CANCELLED_BY_OWNER, cleanReason, booking -> requireOwner(ownerUid, booking));
+    }
+
+    /**
+     * Shared cancel transaction for the owner and clinic-admin flows. {@code authorizer} runs after
+     * the existence check and before the state check, so 404 precedes 403, which precedes 409.
+     */
+    BookingDto cancelBooking(String bookingId, String cancelledBy, String cleanReason,
+                             Consumer<BookingDto> authorizer) {
+        DocumentReference bookingRef = bookingRepository.documentRef(bookingId);
+
+        Transaction.Function<Void> work = tx -> {
+            // --- reads (all before any write) ---
+            DocumentSnapshot bookingSnap = tx.get(bookingRef).get();
+            if (!bookingSnap.exists()) {
+                throw bookingNotFound();
+            }
+            BookingDto booking = BookingRepository.fromSnapshot(bookingSnap);
+            authorizer.accept(booking);
+            if (!isCancellable(booking.status())) {
+                throw new ApiException(HttpStatus.CONFLICT, "BOOKING_NOT_CANCELLABLE",
+                        "Only a held or confirmed booking can be cancelled.");
+            }
+            DocumentReference slotRef = null;
+            DocumentSnapshot slotSnap = null;
+            if (booking.slotId() != null && !booking.slotId().isBlank() && !booking.slotId().contains("/")) {
+                slotRef = timeSlotRepository.documentRef(booking.slotId());
+                slotSnap = tx.get(slotRef).get();
+            }
+
+            // --- writes ---
+            Map<String, Object> updates = new HashMap<>();
+            updates.put("status", BookingStatus.CANCELLED.name());
+            updates.put("cancelledBy", cancelledBy);
+            updates.put("cancellationReason", cleanReason);
+            updates.put("cancelledAt", FieldValue.serverTimestamp());
+            if (PaymentStatus.PAID.name().equals(booking.paymentStatus())) {
+                updates.put("paymentStatus", PaymentStatus.REFUNDED.name());
+            }
+            tx.update(bookingRef, updates);
+
+            if (slotRef != null) {
+                releaseFutureSlot(tx, slotRef, slotSnap, booking, Instant.now());
+            }
+            return null;
+        };
+        runTransactionUnwrapped(bookingRepository, work);
         return findExisting(bookingId);
     }
 
@@ -290,6 +386,93 @@ public class BookingService {
         return bookingRepository.runInTransaction(work);
     }
 
+    /**
+     * Runs a transaction and rethrows the innermost {@link ApiException} found in the failure's
+     * cause chain, so 403/404/409 raised inside the transaction function reach the client as
+     * themselves instead of a generic 500. Anything else propagates unchanged.
+     */
+    static <T> T runTransactionUnwrapped(BookingRepository repository, Transaction.Function<T> work) {
+        try {
+            return repository.runInTransaction(work);
+        } catch (RuntimeException ex) {
+            ApiException found = null;
+            Throwable cause = ex;
+            int guard = 0;
+            while (cause != null && guard++ < 16) {
+                if (cause instanceof ApiException apiException) {
+                    found = apiException;
+                }
+                cause = cause.getCause() == cause ? null : cause.getCause();
+            }
+            if (found != null) {
+                throw found;
+            }
+            throw ex;
+        }
+    }
+
+    /**
+     * Trims a cancellation reason. Optional reasons collapse to null when blank; required reasons
+     * must be 3..300 characters. Mirrors the DTO annotations so the 422 does not depend on them.
+     */
+    static String normaliseCancelReason(String reason, boolean required) {
+        String trimmed = reason == null ? "" : reason.trim();
+        if (required) {
+            if (trimmed.length() < MIN_REASON || trimmed.length() > MAX_CANCEL_REASON) {
+                throw ManilaTime.invalid("reason must be between " + MIN_REASON + " and "
+                        + MAX_CANCEL_REASON + " characters.");
+            }
+            return trimmed;
+        }
+        if (trimmed.length() > MAX_CANCEL_REASON) {
+            throw ManilaTime.invalid("reason must be at most " + MAX_CANCEL_REASON + " characters.");
+        }
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private static boolean isCancellable(String status) {
+        return BookingStatus.HELD.name().equals(status) || BookingStatus.CONFIRMED.name().equals(status);
+    }
+
+    /**
+     * Puts the slot back on sale when its start is still in the future (Asia/Manila). The slot is
+     * only touched when it still belongs to this booking: a HELD booking must be the holder, a
+     * CONFIRMED booking must own a BOOKED slot. This stops a lapsed hold from wiping out a newer
+     * booker's hold on the same slot.
+     */
+    private static void releaseFutureSlot(Transaction tx, DocumentReference slotRef, DocumentSnapshot slotSnap,
+                                          BookingDto booking, Instant now) {
+        if (slotSnap == null || !slotSnap.exists() || !isFutureSlot(booking, now)) {
+            return;
+        }
+        TimeSlot slot = TimeSlotRepository.fromSnapshot(slotSnap);
+        boolean heldByThisBooking = BookingStatus.HELD.name().equals(booking.status())
+                && slot.status() == SlotStatus.HELD
+                && booking.bookingId().equals(slot.heldByBookingId());
+        boolean bookedByThisBooking = BookingStatus.CONFIRMED.name().equals(booking.status())
+                && slot.status() == SlotStatus.BOOKED;
+        if (!heldByThisBooking && !bookedByThisBooking) {
+            return;
+        }
+        Map<String, Object> updates = new HashMap<>();
+        updates.put("status", SlotStatus.AVAILABLE.name());
+        updates.put("heldByBookingId", null);
+        updates.put("holdExpiresAt", null);
+        tx.update(slotRef, updates);
+    }
+
+    private static boolean isFutureSlot(BookingDto booking, Instant now) {
+        if (booking.slotDate() == null || booking.slotStartTime() == null) {
+            return false;
+        }
+        try {
+            return ManilaTime.isFuture(
+                    LocalDate.parse(booking.slotDate()), LocalTime.parse(booking.slotStartTime()), now);
+        } catch (DateTimeParseException ex) {
+            return false;
+        }
+    }
+
     private static void releaseSlotIfHeldBy(Transaction tx, DocumentReference slotRef,
                                             DocumentSnapshot slotSnap, String bookingId) {
         if (!slotSnap.exists()) {
@@ -305,6 +488,18 @@ public class BookingService {
         updates.put("holdExpiresAt", null);
         tx.update(slotRef, updates);
     }
+
+    private OwnerSnapshot resolveOwner(String ownerUid, String authEmail) {
+        Optional<UserDocument> user = userRepository.findByUid(ownerUid);
+        String name = user.map(UserDocument::fullName).filter(value -> !value.isBlank()).orElse(null);
+        String email = user.map(UserDocument::email).filter(value -> !value.isBlank()).orElse(null);
+        if (email == null && authEmail != null && !authEmail.isBlank()) {
+            email = authEmail.trim();
+        }
+        return new OwnerSnapshot(name, email);
+    }
+
+    private record OwnerSnapshot(String name, String email) {}
 
     private static boolean isDue(BookingDto booking, Instant now) {
         return booking.holdExpiresAt() != null && !Instant.parse(booking.holdExpiresAt()).isAfter(now);
