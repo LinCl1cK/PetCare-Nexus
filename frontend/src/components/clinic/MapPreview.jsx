@@ -55,7 +55,7 @@ export default function MapPreview({ status = "idle", lat, lng, clinicName, addr
       )}
 
       {located && (
-        <p className="mt-2 flex items-center gap-1.5 text-xs text-petcare-secondary" role="status">
+        <p className="mt-3 flex items-center gap-1.5 text-xs text-petcare-secondary" role="status">
           <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           {formatCoordinates(lat, lng)}
         </p>

@@ -3,7 +3,6 @@ import { Link, useNavigate } from "react-router-dom";
 import {
   Activity,
   AlertTriangle,
-  ArrowRight,
   Check,
   CheckCircle2,
   Clock,
@@ -18,48 +17,17 @@ import {
 import { useAuth } from "../hooks/useAuth";
 import { pingAdmin } from "../services/meApi";
 import { getPets } from "../services/petApi";
+import { getTriageHistory } from "../services/triageApi";
+import { getOwnerBookings } from "../services/bookingApi";
+import { formatDate, formatTimeRange, manilaToday } from "../components/booking/bookingUtils";
+import { formatPeso } from "../components/clinic/clinicUtils";
 import { getApiError } from "../utils/apiErrors";
 import Navbar from "../components/Navbar";
 import PetAvatar from "../components/pets/PetAvatar";
 import PetFormModal from "../components/pets/PetFormModal";
 import PetProfileModal from "../components/pets/PetProfileModal";
 import { formatAge } from "../components/pets/petUtils";
-
-// Sample data for the owner dashboard layout. Pets are loaded from the API; replace the rest
-// as the appointments, triage and payments endpoints become available.
-const SAMPLE_APPOINTMENTS = [
-  {
-    id: "apt-1",
-    weekday: "MON",
-    day: "07",
-    title: "Milo · General consultation",
-    clinic: "Greenfield Veterinary Center",
-    when: "Dec 7 · 10:30 – 11:00 AM",
-    payment: "₱650 · Paid via GCash",
-    status: "Confirmed",
-  },
-  {
-    id: "apt-2",
-    weekday: "WED",
-    day: "09",
-    title: "Luna · Wellness check",
-    clinic: "Greenfield Veterinary Center",
-    when: "Dec 9 · 2:00 – 2:30 PM",
-    payment: "₱450 · Paid via card",
-    status: "Confirmed",
-  },
-];
-
-const SAMPLE_TRIAGE = [
-  { id: "tri-1", pet: "Milo", summary: "Low appetite", date: "6 Dec", level: "URGENT" },
-  { id: "tri-2", pet: "Luna", summary: "Itchy skin", date: "3 Dec", level: "ROUTINE" },
-  { id: "tri-3", pet: "Milo", summary: "Breathing concern", date: "12 Nov", level: "EMERGENCY" },
-];
-
-const SAMPLE_PAYMENTS = [
-  { id: "pay-1", label: "Milo · Consultation", meta: "5 Dec · GCash", amount: "₱650.00" },
-  { id: "pay-2", label: "Luna · Wellness", meta: "4 Dec · Card", amount: "₱450.00" },
-];
+import { formatTriageDate, symptomTitle } from "../components/triage/triageUtils";
 
 const TRIAGE_STYLES = {
   URGENT: { icon: Clock, className: "bg-amber-100 text-amber-700" },
@@ -77,8 +45,44 @@ function pad(count) {
   return String(count).padStart(2, "0");
 }
 
+function isPaymentHistoryBooking(booking) {
+  const status = String(booking.status || "").toUpperCase();
+  const paymentStatus = String(booking.paymentStatus || "").toUpperCase();
+  if (status === "HELD" || status === "EXPIRED") return false;
+  if (status === "CANCELLED" && paymentStatus !== "PAID") return false;
+  return paymentStatus === "PAID" || status === "CONFIRMED" || status === "COMPLETED";
+}
+
+function paymentDateValue(booking) {
+  return [booking.paidAt, booking.updatedAt, booking.slotDate, booking.createdAt].find((value) => {
+    return value && Number.isFinite(Date.parse(value));
+  });
+}
+
+function paymentTimestamp(booking) {
+  const value = paymentDateValue(booking);
+  return value ? Date.parse(value) : 0;
+}
+
+function formatPaymentDate(booking) {
+  const value = paymentDateValue(booking);
+  if (!value) return "Date unavailable";
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    timeZone: "Asia/Manila",
+  }).format(new Date(value));
+}
+
+function formatPaymentAmount(booking) {
+  const amount = booking.amountCentavos != null
+    ? Number(booking.amountCentavos) / 100
+    : Number(booking.consultationFee);
+  return formatPeso(amount);
+}
+
 function TriageBadge({ level }) {
-  const style = TRIAGE_STYLES[level];
+  const style = TRIAGE_STYLES[level] ?? TRIAGE_STYLES.ROUTINE;
   const Icon = style.icon;
   return (
     <span
@@ -125,6 +129,14 @@ export default function Dashboard() {
   const [petsError, setPetsError] = useState("");
   const [petModal, setPetModal] = useState(null); // { type: "view" | "edit", pet }
 
+  const [triage, setTriage] = useState([]);
+  const [triageStatus, setTriageStatus] = useState("loading");
+  const [triageError, setTriageError] = useState("");
+
+  const [appointments, setAppointments] = useState([]);
+  const [appointmentsStatus, setAppointmentsStatus] = useState("loading");
+  const [appointmentsError, setAppointmentsError] = useState("");
+
   const loadPets = useCallback(async () => {
     setPetsStatus("loading");
     setPetsError("");
@@ -160,6 +172,68 @@ export default function Dashboard() {
     loadPets();
   };
 
+  const loadAppointments = useCallback(async () => {
+    setAppointmentsStatus("loading");
+    setAppointmentsError("");
+    try {
+      const data = await getOwnerBookings();
+      setAppointments(Array.isArray(data) ? data : []);
+      setAppointmentsStatus("ready");
+    } catch (error) {
+      setAppointmentsError(getApiError(error).message);
+      setAppointmentsStatus("error");
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    getOwnerBookings()
+      .then((data) => {
+        if (!active) return;
+        setAppointments(Array.isArray(data) ? data : []);
+        setAppointmentsStatus("ready");
+      })
+      .catch((error) => {
+        if (!active) return;
+        setAppointmentsError(getApiError(error).message);
+        setAppointmentsStatus("error");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const loadTriage = useCallback(async () => {
+    setTriageStatus("loading");
+    setTriageError("");
+    try {
+      const data = await getTriageHistory(3);
+      setTriage(Array.isArray(data) ? data : []);
+      setTriageStatus("ready");
+    } catch (error) {
+      setTriageError(getApiError(error).message);
+      setTriageStatus("error");
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    getTriageHistory(3)
+      .then((data) => {
+        if (!active) return;
+        setTriage(Array.isArray(data) ? data : []);
+        setTriageStatus("ready");
+      })
+      .catch((error) => {
+        if (!active) return;
+        setTriageError(getApiError(error).message);
+        setTriageStatus("error");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const handlePetSaved = async (saved) => {
     const wasCreated = petModal?.type === "create";
     setNotice(wasCreated ? `${saved.name} was added to your pets.` : `${saved.name}’s profile was updated.`);
@@ -173,10 +247,6 @@ export default function Dashboard() {
     "";
   const firstName = profile?.firstName || displayName;
   const greeting = greetingForHour(new Date().getHours());
-
-  const showComingSoon = (feature) => {
-    setNotice(`${feature} will be available in an upcoming sprint.`);
-  };
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -243,6 +313,20 @@ export default function Dashboard() {
     { label: "Clinic ID", value: clinicId ?? "none" },
   ];
 
+  const upcomingAppointments = appointments
+    .filter((appointment) =>
+      ["CONFIRMED", "HELD"].includes(appointment.status) && appointment.slotDate >= manilaToday())
+    .sort(
+      (a, b) =>
+        (a.slotDate || "").localeCompare(b.slotDate || "") ||
+        (a.slotStartTime || "").localeCompare(b.slotStartTime || ""),
+    )
+    .slice(0, 3);
+  const paymentHistory = appointments
+    .filter(isPaymentHistoryBooking)
+    .sort((a, b) => paymentTimestamp(b) - paymentTimestamp(a))
+    .slice(0, 5);
+
   return (
     <div className="min-h-screen bg-petcare-canvas text-petcare-heading">
       <Navbar />
@@ -302,13 +386,13 @@ export default function Dashboard() {
             description="Healthy routines, happy companions"
           />
           <StatCard
-            value={pad(SAMPLE_APPOINTMENTS.length)}
+            value={appointmentsStatus === "ready" ? pad(upcomingAppointments.length) : "–"}
             shortLabel="Upcoming"
             title="Upcoming appointments"
-            description="Next visit: Monday, 7 December"
+            description="Your next scheduled visits"
           />
           <StatCard
-            value={pad(SAMPLE_TRIAGE.length)}
+            value={triageStatus === "ready" ? pad(triage.length) : "–"}
             shortLabel="Triage checks"
             title="Recent triage checks"
             description="Guidance when you need it"
@@ -317,52 +401,94 @@ export default function Dashboard() {
 
         <div className="mt-10 grid gap-x-6 gap-y-10 lg:grid-cols-[1.8fr_1fr]">
           <section aria-labelledby="appointments-heading">
-            <SectionHeading>
-              <span id="appointments-heading">Upcoming appointments</span>
-            </SectionHeading>
-            <div className="space-y-4">
-              {SAMPLE_APPOINTMENTS.map((apt) => (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <SectionHeading>
+                <span id="appointments-heading">Upcoming appointments</span>
+              </SectionHeading>
+              <Link
+                to="/appointments"
+                className="rounded-lg px-3 py-2 text-sm font-semibold text-petcare-secondary hover:bg-petcare-sage"
+              >
+                View all appointments
+              </Link>
+            </div>
+            {appointmentsStatus === "loading" && (
+              <p role="status" className="flex items-center gap-3 rounded-xl border border-petcare-border bg-petcare-card p-5 text-sm text-petcare-heading/70">
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                Loading your appointments...
+              </p>
+            )}
+            {appointmentsStatus === "error" && (
+              <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">
+                <p className="font-semibold">We couldn’t load your appointments.</p>
+                <p className="mt-1 text-red-700">{appointmentsError}</p>
+                <button type="button" onClick={loadAppointments} className={`${btnOutline} mt-3 !px-3 !py-2`}>
+                  <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                  Try again
+                </button>
+              </div>
+            )}
+            {appointmentsStatus === "ready" && upcomingAppointments.length === 0 && (
+              <div className="rounded-xl border border-dashed border-petcare-border bg-petcare-card p-5 text-center">
+                <p className="text-base font-semibold text-petcare-heading">No upcoming appointments</p>
+                <p className="mt-1 text-sm text-petcare-heading/70">
+                  Your confirmed visits and active holds will appear here.
+                </p>
+                <Link to="/clinics" className={`${btnPrimary} mt-4`}>
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  Book a visit
+                </Link>
+              </div>
+            )}
+            {appointmentsStatus === "ready" && upcomingAppointments.length > 0 && (
+              <div className="space-y-4">
+                {upcomingAppointments.map((apt) => (
                 <article
-                  key={apt.id}
+                  key={apt.bookingId}
                   className="rounded-xl border border-petcare-border bg-petcare-card p-5"
                 >
                   <div className="flex gap-4">
                     <div className="flex h-16 w-16 shrink-0 flex-col items-center justify-center rounded-lg bg-petcare-sage">
-                      <span className="text-xs font-semibold text-petcare-heading/70">
-                        {apt.weekday}
+                      <span className="text-xs font-semibold uppercase text-petcare-heading/70">
+                        {formatDate(apt.slotDate, { month: "short" })}
                       </span>
-                      <span className="text-2xl font-semibold text-petcare-heading">{apt.day}</span>
+                      <span className="text-2xl font-semibold text-petcare-heading">
+                        {formatDate(apt.slotDate, { day: "2-digit" })}
+                      </span>
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-3">
                         <h3 className="text-base font-semibold text-petcare-heading md:text-lg">
-                          {apt.title}
+                          {apt.petName || "Your pet"} · {apt.reason || "Veterinary visit"}
                         </h3>
                         <span className="hidden shrink-0 items-center gap-1.5 rounded-full bg-petcare-sage px-3 py-1 text-xs font-medium text-petcare-heading sm:inline-flex">
                           <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          {apt.status}
+                          {apt.status === "HELD" ? "Payment pending" : "Confirmed"}
                         </span>
                       </div>
-                      <p className="mt-2 text-sm text-petcare-heading/70">{apt.clinic}</p>
+                      <p className="mt-2 text-sm text-petcare-heading/70">{apt.clinicName}</p>
                     </div>
                   </div>
                   <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                     <div className="space-y-1.5 text-sm text-petcare-heading/70">
-                      <p>{apt.when}</p>
-                      <p>{apt.payment}</p>
+                      <p>{formatDate(apt.slotDate)} · {formatTimeRange(apt.slotStartTime, apt.slotEndTime)} PHT</p>
+                      <p>
+                        {apt.paymentStatus === "PAID"
+                          ? "Paid via Maya"
+                          : `Payment ${apt.status === "HELD" ? "due" : "status"} · ${apt.paymentStatus || "UNPAID"}`}
+                      </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => showComingSoon("Booking details")}
+                    <Link
+                      to="/appointments"
                       className={`${btnOutline} w-full sm:w-auto`}
                     >
-                      View booking
-                      <ArrowRight className="h-4 w-4 sm:hidden" aria-hidden="true" />
-                    </button>
+                      View appointments
+                    </Link>
                   </div>
                 </article>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </section>
 
           <section aria-labelledby="pets-heading">
@@ -466,25 +592,79 @@ export default function Dashboard() {
           </section>
 
           <section aria-labelledby="triage-heading">
-            <SectionHeading>
-              <span id="triage-heading">Recent triage results</span>
-            </SectionHeading>
-            <div className="divide-y divide-petcare-border rounded-xl border border-petcare-border bg-petcare-card">
-              {SAMPLE_TRIAGE.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-center justify-between gap-4 px-5 py-4 md:grid md:grid-cols-[96px_1fr_72px_auto]"
-                >
-                  <div>
-                    <p className="text-sm font-semibold text-petcare-heading">{item.pet}</p>
-                    <p className="mt-0.5 text-xs text-petcare-heading/60 md:hidden">{item.date}</p>
-                  </div>
-                  <p className="hidden text-sm text-petcare-heading/70 md:block">{item.summary}</p>
-                  <p className="hidden text-sm text-petcare-heading/70 md:block">{item.date}</p>
-                  <TriageBadge level={item.level} />
-                </div>
-              ))}
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <h2
+                id="triage-heading"
+                className="text-xl font-semibold text-petcare-heading md:text-2xl"
+              >
+                Recent triage results
+              </h2>
+              <Link to="/triage" className={`${btnPrimary} !px-3 !py-2`}>
+                Start triage
+              </Link>
             </div>
+
+            {triageStatus === "loading" && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex items-center gap-3 rounded-xl border border-petcare-border bg-petcare-card p-5 text-sm text-petcare-heading/70"
+              >
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                Loading triage results...
+              </div>
+            )}
+
+            {triageStatus === "error" && (
+              <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">
+                <p className="font-semibold">We couldn’t load your triage results.</p>
+                <p className="mt-1 text-red-700">{triageError}</p>
+                <button type="button" onClick={loadTriage} className={`${btnOutline} mt-3 !px-3 !py-2`}>
+                  <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                  Try again
+                </button>
+              </div>
+            )}
+
+            {triageStatus === "ready" && triage.length === 0 && (
+              <div className="rounded-xl border border-dashed border-petcare-border bg-petcare-card p-5 text-center">
+                <p className="text-base font-semibold text-petcare-heading">No triage checks yet</p>
+                <p className="mt-1 text-sm text-petcare-heading/70">
+                  Describe your pet’s symptoms to get guidance on how urgently to see a vet.
+                </p>
+                <Link to="/triage" className={`${btnPrimary} mt-4`}>
+                  Start triage
+                </Link>
+              </div>
+            )}
+
+            {triageStatus === "ready" && triage.length > 0 && (
+              <div className="divide-y divide-petcare-border overflow-hidden rounded-xl border border-petcare-border bg-petcare-card">
+                {triage.map((item) => (
+                  <Link
+                    key={item.sessionId}
+                    to={`/triage?session=${encodeURIComponent(item.sessionId)}`}
+                    className="flex items-center justify-between gap-4 px-5 py-4 transition hover:bg-petcare-sage/60 focus:outline-none focus-visible:bg-petcare-sage/60 md:grid md:grid-cols-[96px_1fr_72px_auto]"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-petcare-heading">
+                        {item.petName || item.species}
+                      </p>
+                      <p className="mt-0.5 text-xs text-petcare-heading/60 md:hidden">
+                        {formatTriageDate(item.createdAt, { short: true })}
+                      </p>
+                    </div>
+                    <p className="hidden truncate text-sm text-petcare-heading/70 md:block">
+                      {symptomTitle(item.symptoms, 32)}
+                    </p>
+                    <p className="hidden text-sm text-petcare-heading/70 md:block">
+                      {formatTriageDate(item.createdAt, { short: true })}
+                    </p>
+                    <TriageBadge level={item.urgency} />
+                  </Link>
+                ))}
+              </div>
+            )}
           </section>
 
           <section aria-labelledby="payments-heading">
@@ -492,18 +672,37 @@ export default function Dashboard() {
               <span id="payments-heading">Payment history</span>
             </SectionHeading>
             <div className="divide-y divide-petcare-border rounded-xl border border-petcare-border bg-petcare-card">
-              {SAMPLE_PAYMENTS.map((payment) => (
-                <div key={payment.id} className="flex items-start gap-3 px-5 py-4">
+              {appointmentsStatus === "loading" && (
+                <p role="status" className="px-5 py-6 text-center text-sm text-petcare-heading/70">
+                  Loading payment history...
+                </p>
+              )}
+              {appointmentsStatus === "error" && (
+                <p role="alert" className="px-5 py-6 text-center text-sm text-red-700">
+                  Payment history is unavailable.
+                </p>
+              )}
+              {appointmentsStatus === "ready" && paymentHistory.length === 0 && (
+                <p className="px-5 py-6 text-center text-sm text-petcare-heading/70">
+                  No completed payments yet
+                </p>
+              )}
+              {appointmentsStatus === "ready" && paymentHistory.map((booking) => (
+                <div key={booking.bookingId} className="flex items-start gap-3 px-5 py-4">
                   <CreditCard
                     className="mt-0.5 h-5 w-5 shrink-0 text-petcare-secondary"
                     aria-hidden="true"
                   />
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium text-petcare-heading">{payment.label}</p>
-                    <p className="mt-1 text-xs text-petcare-heading/60">{payment.meta}</p>
+                    <p className="text-sm font-medium text-petcare-heading">
+                      {booking.petName?.trim() || "Your pet"} · {booking.reason?.trim() || "Consultation"}
+                    </p>
+                    <p className="mt-1 text-xs text-petcare-heading/60">
+                      {formatPaymentDate(booking)} · {booking.paymentProvider?.trim() || (booking.paymentStatus === "PAID" ? "Maya" : "Payment")}
+                    </p>
                   </div>
                   <div className="text-right">
-                    <p className="text-sm font-semibold text-petcare-heading">{payment.amount}</p>
+                    <p className="text-sm font-semibold text-petcare-heading">{formatPaymentAmount(booking)}</p>
                     <p className="mt-1 text-xs font-medium text-emerald-700">Paid</p>
                   </div>
                 </div>

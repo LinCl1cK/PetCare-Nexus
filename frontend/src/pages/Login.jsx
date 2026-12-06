@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Navigate } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import { sendPasswordResetEmail } from "firebase/auth";
 import { AlertCircle, Check, Loader2 } from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
@@ -11,6 +11,7 @@ import Navbar from "../components/Navbar";
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function Login() {
+  const location = useLocation();
   const {
     firebaseUser,
     role,
@@ -47,6 +48,15 @@ export default function Login() {
       : role === "OWNER"
         ? "/dashboard"
         : null;
+  const requestedLocation = location.state?.from;
+  const returnToBooking =
+    role === "OWNER" &&
+    typeof requestedLocation?.pathname === "string" &&
+    requestedLocation.pathname.startsWith("/book/");
+  const redirectDestination = returnToBooking
+    ? { pathname: requestedLocation.pathname, search: requestedLocation.search || "" }
+    : authenticatedDestination;
+  const redirectState = returnToBooking ? requestedLocation.state : undefined;
 
   const completingAdminRegistration = isRegister && isAdminTab && submitting;
   if (
@@ -56,7 +66,7 @@ export default function Login() {
     authenticatedDestination &&
     !completingAdminRegistration
   ) {
-    return <Navigate to={authenticatedDestination} replace />;
+    return <Navigate to={redirectDestination} state={redirectState} replace />;
   }
 
   const resetMessages = () => {
@@ -436,6 +446,7 @@ export default function Login() {
                 {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
                 {isRegister ? "Create Account" : "Log In"}
               </button>
+
             </form>
 
             <>
@@ -507,6 +518,26 @@ export default function Login() {
             <p className="mt-6 text-center text-xs text-petcare-heading/60">
               Your pets, appointments, and records — together.
             </p>
+
+            {isRegister && (
+              <p className="mt-3 text-center text-xs text-petcare-heading/60">
+                By creating an account you agree to our{" "}
+                <Link
+                  to="/terms"
+                  className="rounded underline hover:text-petcare-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-petcare-secondary"
+                >
+                  Terms of Service
+                </Link>{" "}
+                and{" "}
+                <Link
+                  to="/privacy"
+                  className="rounded underline hover:text-petcare-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-petcare-secondary"
+                >
+                  Privacy Policy
+                </Link>
+                .
+              </p>
+            )}
           </div>
 
           <p className="mt-8 text-center text-sm text-petcare-heading/60">

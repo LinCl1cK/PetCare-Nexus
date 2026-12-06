@@ -2,43 +2,52 @@ package com.petcarenexus.integration.maps;
 
 import com.petcarenexus.exception.ApiException;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
+import java.util.Locale;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.util.UriComponentsBuilder;
 
-/** Server-side wrapper around the Google Maps Geocoding API. The API key never leaves the backend. */
+/** Server-side wrapper around Google Geocoding API v4 with ArcGIS fallback. */
 @Component
 public class GeocodingClient {
 
     private static final Logger log = LoggerFactory.getLogger(GeocodingClient.class);
-    private static final String GEOCODE_URL = "https://maps.googleapis.com/maps/api/geocode/json";
-    private static final String NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
+    private static final String GOOGLE_V4_URL =
+            "https://geocode.googleapis.com/v4/geocode/address/{address}";
+    private static final String ARCGIS_URL =
+            "https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates";
 
     public record LatLng(double lat, double lng) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record GeocodeResponse(String status, List<Result> results) {}
+    record GoogleV4Response(List<GoogleV4Result> results) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record Result(Geometry geometry) {}
+    record GoogleV4Result(GoogleV4Location location) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record Geometry(Location location) {}
+    record GoogleV4Location(Double latitude, Double longitude) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record Location(double lat, double lng) {}
+    record ArcGisResponse(List<ArcGisCandidate> candidates) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record NominatimResult(String lat, String lon) {}
+    record ArcGisCandidate(ArcGisLocation location) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record ArcGisLocation(Double x, Double y) {}
 
     private final RestClient restClient;
+    private final ObjectMapper objectMapper = new ObjectMapper();
     private final String apiKey;
 
     public GeocodingClient(RestClient restClient,
@@ -48,63 +57,101 @@ public class GeocodingClient {
     }
 
     public LatLng geocode(String address) {
-        if (address == null || address.isBlank()) throw geocodeFailed();
-
-        if (apiKey != null && !apiKey.isBlank()) {
-            LatLng googleResult = geocodeWithGoogle(address);
-            if (googleResult != null) return googleResult;
+        String rawTrimmedQuery = address == null ? "" : address.trim();
+        if (rawTrimmedQuery.isBlank()) {
+            log.warn("Geocoding failed: address is blank");
+            throw geocodeFailed();
         }
 
-        LatLng nominatimResult = geocodeWithNominatim(address);
-        if (nominatimResult != null) return nominatimResult;
+        String normalizedQuery = normalizeQuery(rawTrimmedQuery);
+        if (apiKey != null && !apiKey.isBlank()) {
+            LatLng googleResult = geocodeWithGoogleV4(normalizedQuery);
+            if (googleResult != null) {
+                logResolved("Google-v4", googleResult);
+                return googleResult;
+            }
+        }
+
+        LatLng arcGisResult = geocodeWithArcGis(rawTrimmedQuery);
+        if (arcGisResult != null) {
+            logResolved("ArcGIS", arcGisResult);
+            return arcGisResult;
+        }
+        log.warn("Geocoding failed: no provider returned coordinates");
         throw geocodeFailed();
     }
 
-    private LatLng geocodeWithGoogle(String address) {
+    private LatLng geocodeWithGoogleV4(String normalizedQuery) {
         try {
-            GeocodeResponse response = restClient.get()
-                    .uri(GEOCODE_URL + "?address={address}&region=ph&key={key}", address, apiKey)
+            String body = restClient.get()
+                    .uri(UriComponentsBuilder.fromUriString(GOOGLE_V4_URL)
+                            .buildAndExpand(normalizedQuery)
+                            .encode()
+                            .toUri())
+                    .header("X-Goog-Api-Key", apiKey)
+                    .accept(MediaType.APPLICATION_JSON)
                     .retrieve()
-                    .body(GeocodeResponse.class);
-            if (response == null
-                    || !"OK".equals(response.status())
-                    || response.results() == null
-                    || response.results().isEmpty()
-                    || response.results().get(0).geometry() == null
-                    || response.results().get(0).geometry().location() == null) {
-                log.info("Google geocoding returned no usable result (status={})",
-                        response == null ? "null" : response.status());
-                return null;
-            }
+                    .body(String.class);
+            if (body == null || body.isBlank()) return null;
 
-            Location location = response.results().get(0).geometry().location();
-            return new LatLng(location.lat(), location.lng());
-        } catch (RestClientException ex) {
-            // Do not log the exception message: it can contain the request URL (and therefore the API key).
-            log.warn("Geocoding request failed: {}", ex.getClass().getSimpleName());
+            GoogleV4Response response = objectMapper.readValue(body, GoogleV4Response.class);
+            if (response == null || response.results() == null || response.results().isEmpty()) return null;
+            GoogleV4Result result = response.results().get(0);
+            if (result == null || result.location() == null) return null;
+
+            GoogleV4Location location = result.location();
+            return validCoordinates(location.latitude(), location.longitude());
+        } catch (RestClientException | JsonProcessingException ex) {
             return null;
         }
     }
 
-    private LatLng geocodeWithNominatim(String address) {
+    private LatLng geocodeWithArcGis(String rawTrimmedQuery) {
         try {
-            List<NominatimResult> results = restClient.get()
-                    .uri(NOMINATIM_URL + "?format=json&limit=1&q={address}", address)
-                    .header(HttpHeaders.USER_AGENT, "PetCareNexus/1.0")
+            String body = restClient.get()
+                    .uri(UriComponentsBuilder.fromUriString(ARCGIS_URL)
+                            .queryParam("SingleLine", rawTrimmedQuery)
+                            .queryParam("countryCode", "PHL")
+                            .queryParam("maxLocations", 1)
+                            .queryParam("forStorage", false)
+                            .queryParam("f", "json")
+                            .build()
+                            .encode()
+                            .toUri())
+                    .accept(MediaType.APPLICATION_JSON)
                     .retrieve()
-                    .body(new ParameterizedTypeReference<>() {});
-            if (results == null || results.isEmpty()) return null;
+                    .body(String.class);
+            if (body == null || body.isBlank()) return null;
 
-            NominatimResult result = results.get(0);
-            if (result == null || result.lat() == null || result.lon() == null) return null;
-            double lat = Double.parseDouble(result.lat());
-            double lng = Double.parseDouble(result.lon());
-            if (!Double.isFinite(lat) || !Double.isFinite(lng)) return null;
-            return new LatLng(lat, lng);
-        } catch (RestClientException | NumberFormatException ex) {
-            log.warn("Nominatim geocoding failed: {}", ex.getClass().getSimpleName());
+            ArcGisResponse response = objectMapper.readValue(body, ArcGisResponse.class);
+            if (response == null || response.candidates() == null || response.candidates().isEmpty()) return null;
+            ArcGisCandidate candidate = response.candidates().get(0);
+            if (candidate == null || candidate.location() == null) return null;
+            return validCoordinates(candidate.location().y(), candidate.location().x());
+        } catch (RestClientException | JsonProcessingException ex) {
             return null;
         }
+    }
+
+    private static String normalizeQuery(String query) {
+        return query.toLowerCase(Locale.ROOT).contains("philippines")
+                ? query
+                : query + ", Philippines";
+    }
+
+    private static LatLng validCoordinates(Double lat, Double lng) {
+        if (lat == null || lng == null
+                || !Double.isFinite(lat) || !Double.isFinite(lng)
+                || lat < -90.0 || lat > 90.0
+                || lng < -180.0 || lng > 180.0) {
+            return null;
+        }
+        return new LatLng(lat, lng);
+    }
+
+    private static void logResolved(String provider, LatLng coordinates) {
+        log.info("{} geocoding resolved coordinates: ({}, {})",
+                provider, coordinates.lat(), coordinates.lng());
     }
 
     private static ApiException geocodeFailed() {

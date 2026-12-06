@@ -1,0 +1,19 @@
+# Build output and VCS
+target/
+.git/
+.gitignore
+
+# Docs
+*.md
+
+# Secrets: never bake into the image (Cloud Run uses its runtime service account / env vars)
+**/*service-account*.json
+**/application-local.properties
+.env*
+**/.env*
+
+# IDE / OS noise
+.idea/
+.vscode/
+*.iml
+.DS_Store

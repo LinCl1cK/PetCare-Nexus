@@ -43,8 +43,13 @@ public class MeService {
             return toResponse(created, authUser);
         }
 
-        // Existing user: never overwrite the stored role or clinicId (e.g. an existing CLINIC_ADMIN).
+        // Explicit profile names may change, but role and clinic assignment remain untouched.
         UserDocument stored = existing.get();
+        String firstName = clean(request != null ? request.firstName() : null);
+        String lastName = clean(request != null ? request.lastName() : null);
+        if (firstName != null && lastName != null) {
+            stored = userRepository.updateNames(authUser.uid(), firstName, lastName);
+        }
         syncClaims(stored);
 
         return toResponse(stored, authUser);

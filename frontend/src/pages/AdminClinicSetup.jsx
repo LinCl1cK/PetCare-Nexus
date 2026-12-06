@@ -5,7 +5,7 @@ import Navbar from "../components/Navbar";
 import { Card, FeeInput } from "../components/clinic/ClinicUi";
 import MapPreview from "../components/clinic/MapPreview";
 import OpeningHoursEditor from "../components/clinic/OpeningHoursEditor";
-import SpecialtiesInput from "../components/clinic/SpecialtiesInput";
+import SpecialtySelector from "../components/clinic/SpecialtySelector";
 import {
   buildCreatePayload,
   emptyClinicForm,
@@ -205,7 +205,7 @@ export default function AdminClinicSetup() {
                     error={errors.address}
                     hint="Locate the address to preview it on the map."
                   >
-                    <div className="flex flex-col gap-2 sm:flex-row">
+                    <div className="flex flex-col gap-2.5 sm:flex-row">
                       <input
                         type="text"
                         value={form.address}
@@ -234,13 +234,15 @@ export default function AdminClinicSetup() {
               </Card>
 
               <Card title="Live map preview" className="lg:col-start-2 lg:row-span-2 lg:row-start-1">
-                <MapPreview
-                  status={mapStatus}
-                  lat={located?.lat}
-                  lng={located?.lng}
-                  clinicName={form.name.trim()}
-                  address={form.address.trim()}
-                />
+                <div className="mt-4">
+                  <MapPreview
+                    status={mapStatus}
+                    lat={located?.lat}
+                    lng={located?.lng}
+                    clinicName={form.name.trim()}
+                    address={form.address.trim()}
+                  />
+                </div>
               </Card>
 
               <Card
@@ -270,12 +272,17 @@ export default function AdminClinicSetup() {
                   />
                 </Field>
 
-                <Field id="clinic-specialties" label="Specialties" optionalLabel="(optional)">
-                  <SpecialtiesInput
-                    id="clinic-specialties"
+                <Field
+                  id="clinic-specialties"
+                  label="Specialties"
+                  optionalLabel="(optional)"
+                  error={errors.specialties}
+                >
+                  <SpecialtySelector
                     value={form.specialties}
                     onChange={(specialties) => setForm((current) => ({ ...current, specialties }))}
-                    error={errors.specialties}
+                    max={5}
+                    disabled={formLocked}
                   />
                 </Field>
 

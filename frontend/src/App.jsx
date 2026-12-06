@@ -1,107 +1,81 @@
 import { lazy, Suspense } from "react";
-import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router-dom";
-import { ShieldCheck } from "lucide-react";
-import { AuthProvider } from "./context/AuthContext";
-import { useAuth } from "./hooks/useAuth";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import ProtectedRoute from "./components/ProtectedRoute";
-
+import Footer from "./components/Footer";
+import OfflineBanner from "./components/OfflineBanner";
+// Sprint 1–7 pages
 const ClinicLocator = lazy(() => import("./pages/ClinicLocator"));
 const Login = lazy(() => import("./pages/Login"));
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const MyPets = lazy(() => import("./pages/MyPets"));
+const TeleTriage = lazy(() => import("./pages/TeleTriage"));
 const AdminClinicSetup = lazy(() => import("./pages/AdminClinicSetup"));
 const AdminClinicSettings = lazy(() => import("./pages/AdminClinicSettings"));
+const AdminSlots = lazy(() => import("./pages/AdminSlots"));
+const BookAppointment = lazy(() => import("./pages/BookAppointment"));
+const BookingReturn = lazy(() => import("./pages/BookingReturn"));
+const MyAppointments = lazy(() => import("./pages/MyAppointments"));
+const AdminAppointments = lazy(() => import("./pages/AdminAppointments"));
+const NotFound = lazy(() => import("./pages/NotFound"));
 
-function AdminVerify() {
+// Sprint 8 pages
+const AccountSettings = lazy(() => import("./pages/AccountSettings"));
+const HelpSupport = lazy(() => import("./pages/HelpSupport"));
+
+const LegalPrivacy = lazy(() => import("./pages/LegalPrivacy"));
+const LegalTerms = lazy(() => import("./pages/LegalTerms"));
+const SessionExpired = lazy(() => import("./pages/SessionExpired"));
+
+const OWNER = ["OWNER"];
+const ADMIN = ["CLINIC_ADMIN"];
+const OWNER_OR_ADMIN = ["OWNER", "CLINIC_ADMIN"];
+
+function PageFallback() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-petcare-canvas px-4 text-petcare-heading">
-      <div className="w-full max-w-md rounded-2xl border border-petcare-border bg-petcare-card p-8 text-center shadow-sm">
-        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-petcare-sage">
-          <ShieldCheck className="h-6 w-6 text-petcare-primary" />
-        </div>
-        <h1 className="text-2xl font-bold text-petcare-heading">Clinic Admin Access Verified</h1>
-        <p className="mt-2 text-sm text-petcare-heading/70">
-          Your CLINIC_ADMIN role was accepted by the route guard.
-        </p>
-        <Link
-          to="/dashboard"
-          className="mt-6 inline-flex items-center justify-center rounded-lg bg-petcare-primary px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-petcare-secondary"
-        >
-          Back to Dashboard
-        </Link>
-      </div>
+    <div role="status" className="flex min-h-[50vh] items-center justify-center text-sm text-petcare-heading/70">
+      Loading…
     </div>
   );
 }
 
-/** /dashboard is the owner home; clinic admins land on their clinic workspace instead. */
-function DashboardRoute() {
-  const { role, clinicId } = useAuth();
-  if (role === "CLINIC_ADMIN") {
-    return <Navigate to={clinicId ? "/admin/clinic/settings" : "/admin/clinic/setup"} replace />;
-  }
-  return <Dashboard />;
-}
-
 export default function App() {
+  const { pathname } = useLocation();
+  const showFooter = pathname !== "/login";
+
   return (
-    <BrowserRouter>
-      <AuthProvider>
-        <Suspense
-          fallback={
-            <div className="flex min-h-screen items-center justify-center bg-petcare-canvas text-petcare-heading">
-              Loading...
-            </div>
-          }
-        >
-          <Routes>
-            <Route path="/login" element={<Login />} />
-            <Route path="/clinics" element={<ClinicLocator />} />
-            <Route
-              path="/dashboard"
-              element={
-                <ProtectedRoute>
-                  <DashboardRoute />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/pets"
-              element={
-                <ProtectedRoute allowedRoles={["OWNER"]}>
-                  <MyPets />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/admin/clinic/setup"
-              element={
-                <ProtectedRoute allowedRoles={["CLINIC_ADMIN"]}>
-                  <AdminClinicSetup />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/admin/clinic/settings"
-              element={
-                <ProtectedRoute allowedRoles={["CLINIC_ADMIN"]}>
-                  <AdminClinicSettings />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/admin/verify"
-              element={
-                <ProtectedRoute allowedRoles={["CLINIC_ADMIN"]}>
-                  <AdminVerify />
-                </ProtectedRoute>
-              }
-            />
-            <Route path="/" element={<Navigate to="/dashboard" replace />} />
-            <Route path="*" element={<Navigate to="/dashboard" replace />} />
-          </Routes>
-        </Suspense>
-      </AuthProvider>
-    </BrowserRouter>
+    <>
+      <OfflineBanner />
+      <Suspense fallback={<PageFallback />}>
+        <Routes>
+          <Route path="/" element={<Navigate to="/clinics" replace />} />
+          <Route path="/clinics" element={<ClinicLocator />} />
+          <Route path="/login" element={<Login />} />
+
+          {/* Pet owner */}
+          <Route path="/dashboard" element={<ProtectedRoute allowedRoles={OWNER}><Dashboard /></ProtectedRoute>} />
+          <Route path="/pets" element={<ProtectedRoute allowedRoles={OWNER}><MyPets /></ProtectedRoute>} />
+          <Route path="/triage" element={<ProtectedRoute allowedRoles={OWNER}><TeleTriage /></ProtectedRoute>} />
+          <Route path="/book/:clinicId" element={<ProtectedRoute allowedRoles={OWNER}><BookAppointment /></ProtectedRoute>} />
+          <Route path="/bookings/:bookingId/return" element={<ProtectedRoute allowedRoles={OWNER}><BookingReturn /></ProtectedRoute>} />
+          <Route path="/appointments" element={<ProtectedRoute allowedRoles={OWNER}><MyAppointments /></ProtectedRoute>} />
+
+          {/* Clinic admin */}
+          <Route path="/admin/clinic/setup" element={<ProtectedRoute allowedRoles={ADMIN}><AdminClinicSetup /></ProtectedRoute>} />
+          <Route path="/admin/clinic/settings" element={<ProtectedRoute allowedRoles={ADMIN}><AdminClinicSettings /></ProtectedRoute>} />
+          <Route path="/admin/slots" element={<ProtectedRoute allowedRoles={ADMIN}><AdminSlots /></ProtectedRoute>} />
+          <Route path="/admin/appointments" element={<ProtectedRoute allowedRoles={ADMIN}><AdminAppointments /></ProtectedRoute>} />
+
+          {/* Sprint 8 */}
+          <Route path="/account" element={<ProtectedRoute allowedRoles={OWNER_OR_ADMIN}><AccountSettings /></ProtectedRoute>} />
+          <Route path="/help" element={<HelpSupport />} />
+          <Route path="/privacy" element={<LegalPrivacy />} />
+          <Route path="/terms" element={<LegalTerms />} />
+          <Route path="/session-expired" element={<SessionExpired />} />
+
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+      </Suspense>
+      {showFooter && <Footer />}
+    </>
   );
 }

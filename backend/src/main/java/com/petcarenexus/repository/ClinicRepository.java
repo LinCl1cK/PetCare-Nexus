@@ -195,6 +195,16 @@ public class ClinicRepository {
         await(firestore.runTransaction(work));
     }
 
+    /** Reference for transactional reads owned by a caller. */
+    public DocumentReference documentRef(String clinicId) {
+        return clinics().document(clinicId);
+    }
+
+    /** Maps a snapshot read inside a caller's transaction. */
+    public static ClinicDto fromSnapshot(DocumentSnapshot snapshot) {
+        return toDto(snapshot);
+    }
+
     private CollectionReference clinics() {
         return firestore.collection(CLINICS);
     }

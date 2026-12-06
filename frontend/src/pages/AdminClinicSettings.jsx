@@ -5,7 +5,7 @@ import Navbar from "../components/Navbar";
 import { Card, FeeInput } from "../components/clinic/ClinicUi";
 import MapPreview from "../components/clinic/MapPreview";
 import OpeningHoursEditor from "../components/clinic/OpeningHoursEditor";
-import SpecialtiesInput from "../components/clinic/SpecialtiesInput";
+import SpecialtySelector from "../components/clinic/SpecialtySelector";
 import {
   buildPatchPayload,
   formFromClinic,
@@ -22,27 +22,6 @@ import {
 import { fieldErrorsFromDetails, getApiError } from "../utils/apiErrors";
 
 const SERVER_FIELDS = ["name", "address", "consultationFee", "specialties", "externalClinicCode"];
-
-function OperationsTabs() {
-  const inactive =
-    "cursor-default rounded-lg px-4 py-2.5 text-sm font-medium text-petcare-heading/70";
-  return (
-    <nav aria-label="Clinic operations" className="mt-6 flex flex-wrap gap-1">
-      <span className={inactive} title="Coming soon" aria-disabled="true">
-        Bookings
-      </span>
-      <span className={inactive} title="Coming soon" aria-disabled="true">
-        Slot manager
-      </span>
-      <span
-        aria-current="page"
-        className="rounded-lg bg-petcare-sage px-4 py-2.5 text-sm font-semibold text-petcare-heading"
-      >
-        Settings
-      </span>
-    </nav>
-  );
-}
 
 export default function AdminClinicSettings() {
   const { clinicId } = useAuth();
@@ -228,10 +207,14 @@ export default function AdminClinicSettings() {
     <div className="min-h-screen bg-petcare-canvas text-petcare-heading">
       <Navbar />
 
-      <main className="mx-auto max-w-7xl px-4 pb-16 pt-8 md:px-8 md:pt-10">
-        <h1 className="text-3xl font-bold tracking-tight md:text-4xl">Clinic operations</h1>
-        {clinic && <p className="mt-2 text-base text-petcare-heading/70">{clinic.name}</p>}
-        <OperationsTabs />
+      <main className="mx-auto max-w-7xl px-4 pb-16 pt-8 sm:px-6 lg:px-8 lg:pt-10">
+        <p className="text-xs font-semibold uppercase tracking-wider text-[#2D7A6E]">
+          {clinic?.name || "Clinic Workspace"}
+        </p>
+        <h1 className="mt-2 text-3xl font-bold tracking-tight text-petcare-primary md:text-4xl">Clinic settings</h1>
+        <p className="mt-2 text-base text-petcare-heading/70">
+          Keep your clinic&apos;s public information up to date.
+        </p>
 
         {status === "loading" && (
           <div className="mt-10 flex items-center gap-3 text-sm" role="status" aria-live="polite">
@@ -253,11 +236,6 @@ export default function AdminClinicSettings() {
 
         {status === "ready" && form && (
           <>
-            <h2 className="mt-10 text-2xl font-semibold md:text-[28px]">Clinic Settings</h2>
-            <p className="mt-2 text-sm text-petcare-heading/70">
-              Keep your clinic’s public information up to date.
-            </p>
-
             {notice && (
               <div
                 role="status"
@@ -294,7 +272,7 @@ export default function AdminClinicSettings() {
                     label="Clinic address"
                     error={geocodeBlocked ? undefined : errors.address}
                   >
-                    <div className="flex flex-col gap-2 sm:flex-row">
+                    <div className="flex flex-col gap-2.5 sm:flex-row">
                       <input
                         type="text"
                         value={form.address}
@@ -339,13 +317,15 @@ export default function AdminClinicSettings() {
                       </button>
                     </div>
                   )}
-                  <MapPreview
-                    status={mapStatus}
-                    lat={located?.lat}
-                    lng={located?.lng}
-                    clinicName={form.name.trim()}
-                    address={form.address.trim()}
-                  />
+                  <div className="mt-4">
+                    <MapPreview
+                      status={mapStatus}
+                      lat={located?.lat}
+                      lng={located?.lng}
+                      clinicName={form.name.trim()}
+                      address={form.address.trim()}
+                    />
+                  </div>
                 </Card>
 
                 <Card title="Opening hours" subtitle="Philippine time (PHT)">
@@ -377,15 +357,20 @@ export default function AdminClinicSettings() {
                 </Card>
 
                 <Card title="Specialties">
-                  <Field id="settings-specialties" label="Clinic specialties" optionalLabel="(optional)">
-                    <SpecialtiesInput
-                      id="settings-specialties"
+                  <Field
+                    id="settings-specialties"
+                    label="Clinic specialties"
+                    optionalLabel="(optional)"
+                    error={errors.specialties}
+                  >
+                    <SpecialtySelector
                       value={form.specialties}
                       onChange={(specialties) => {
                         setForm((current) => ({ ...current, specialties }));
                         setNotice(null);
                       }}
-                      error={errors.specialties}
+                      max={5}
+                      disabled={saving}
                     />
                   </Field>
                 </Card>
