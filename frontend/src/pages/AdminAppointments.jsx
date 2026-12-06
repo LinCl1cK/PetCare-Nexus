@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, Check, Copy, Loader2, RefreshCw, X } from "lucide-react";
+import { AlertTriangle, CalendarDays, Clock, Copy, Loader2, RefreshCw, X } from "lucide-react";
 import Navbar from "../components/Navbar";
 import Modal from "../components/booking/Modal";
 import { errorCode, errorMessage } from "../components/booking/bookingUtils";
+import { useAuth } from "../hooks/useAuth";
 import { cancelAdminBooking, completeAdminBooking, getAdminBookings } from "../services/adminBookingApi";
+import { getAdminClinic } from "../services/adminClinicApi";
+import { getApiError } from "../utils/apiErrors";
 
 const STATUS_FILTERS = [
   { value: "ALL", label: "All" },
@@ -18,12 +21,16 @@ const MIN_REASON = 3;
 const MAX_REASON = 300;
 const EMPTY_BOOKINGS = Object.freeze([]);
 
-const btnPrimary =
-  "inline-flex items-center justify-center gap-2 rounded-lg bg-petcare-primary px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-petcare-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-petcare-secondary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60";
-const btnOutline =
-  "inline-flex items-center justify-center gap-2 rounded-lg border border-petcare-border bg-petcare-card px-4 py-2.5 text-sm font-semibold text-petcare-heading transition hover:bg-petcare-sage focus:outline-none focus-visible:ring-2 focus-visible:ring-petcare-secondary disabled:cursor-not-allowed disabled:opacity-60";
+const CARD = "rounded-2xl border border-[#E2E1D9] bg-white";
+const FOCUS = "focus:outline-none focus-visible:ring-2 focus-visible:ring-petcare-secondary";
+
+const btnPrimary = `inline-flex items-center justify-center gap-2 rounded-lg bg-petcare-primary px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-petcare-secondary ${FOCUS} focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60`;
+const btnOutline = `inline-flex items-center justify-center gap-2 rounded-lg border border-petcare-border bg-petcare-card px-4 py-2.5 text-sm font-semibold text-petcare-heading transition hover:bg-petcare-sage ${FOCUS} disabled:cursor-not-allowed disabled:opacity-60`;
 const btnDanger =
   "inline-flex items-center justify-center gap-2 rounded-lg bg-red-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-700 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60";
+// Compact variants for the queue (table cells and mobile cards).
+const btnSmPrimary = `inline-flex items-center justify-center gap-1.5 rounded-lg bg-petcare-primary px-3 py-2 text-xs font-semibold text-white transition hover:bg-petcare-secondary ${FOCUS} focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-60`;
+const btnSmOutline = `inline-flex items-center justify-center gap-1.5 rounded-lg border border-petcare-border bg-white px-3 py-2 text-xs font-semibold text-petcare-heading transition hover:bg-petcare-sage ${FOCUS} disabled:cursor-not-allowed disabled:opacity-60`;
 
 /* ---------- formatting helpers ---------- */
 
@@ -68,7 +75,8 @@ function formatTimeWindow(start, end) {
 function formatPeso(amount) {
   const value = Number(amount);
   const safe = Number.isFinite(value) ? value : 0;
-  return `₱${safe.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const digits = Number.isInteger(safe) ? 0 : 2;
+  return `₱${safe.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
 }
 
 function formatManilaDateTime(iso) {
@@ -114,11 +122,11 @@ function statusMeta(status) {
 function paymentMeta(paymentStatus) {
   switch (paymentStatus) {
     case "PAID":
-      return { label: "Paid", tone: "bg-emerald-100 text-emerald-800" };
+      return { label: "Paid", tone: "bg-emerald-100 text-emerald-800", text: "text-emerald-700" };
     case "REFUNDED":
-      return { label: "Refunded", tone: "bg-amber-100 text-amber-900" };
+      return { label: "Refunded", tone: "bg-amber-100 text-amber-900", text: "text-amber-800" };
     default:
-      return { label: "Unpaid", tone: "bg-petcare-border/60 text-petcare-heading" };
+      return { label: "Unpaid", tone: "bg-petcare-border/60 text-petcare-heading", text: "text-petcare-heading/70" };
   }
 }
 
@@ -146,6 +154,7 @@ function StatusBadge({ status }) {
   );
 }
 
+/** Full payment pill (used in modals). */
 function PaymentPill({ booking }) {
   const meta = paymentMeta(booking.paymentStatus);
   return (
@@ -165,15 +174,25 @@ function PaymentPill({ booking }) {
   );
 }
 
-/** One-click copy of the PetVax share code, with a short "Copied!" confirmation. */
-function CopyCodePill({ code }) {
+/** Compact "₱650 · Paid" text indicator (queue table and mobile cards). */
+function PaymentText({ booking }) {
+  const meta = paymentMeta(booking.paymentStatus);
+  return (
+    <span className={`whitespace-nowrap text-sm font-semibold ${meta.text}`}>
+      {formatPeso(booking.consultationFee)} · {meta.label}
+    </span>
+  );
+}
+
+/** PV-XXXX-XXXXX pill with a Copy button and a floating "Copied!" tooltip. */
+function CopyCodePill({ code, fullWidth = false }) {
   const [state, setState] = useState("idle"); // "idle" | "copied" | "failed"
   const timer = useRef(null);
 
   useEffect(() => () => clearTimeout(timer.current), []);
 
   if (!code) {
-    return <span className="text-xs text-petcare-heading/50">No PetVax code</span>;
+    return <span className="text-sm text-petcare-heading/50">Not shared</span>;
   }
 
   const handleCopy = async () => {
@@ -188,49 +207,49 @@ function CopyCodePill({ code }) {
   };
 
   return (
-    <button
-      type="button"
-      onClick={handleCopy}
-      aria-label={`Copy PetVax code ${code}`}
-      title="Copy PetVax code"
-      className="inline-flex items-center gap-2 rounded-full bg-petcare-sage px-3 py-1.5 text-xs font-semibold text-petcare-primary transition hover:bg-petcare-border/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-petcare-secondary"
-    >
-      <span className="font-mono tracking-wide">{code}</span>
-      {state === "copied" ? (
-        <span className="inline-flex items-center gap-1 rounded-full bg-petcare-primary px-2 py-0.5 text-white">
-          <Check className="h-3 w-3" aria-hidden="true" />
-          Copied!
+    <div className={`relative ${fullWidth ? "w-full" : "w-full max-w-[16rem]"}`}>
+      {state !== "idle" && (
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute -top-9 right-0 z-10 rounded-md px-2.5 py-1 text-xs font-semibold text-white shadow-md ${
+            state === "copied" ? "bg-petcare-primary" : "bg-red-700"
+          }`}
+        >
+          {state === "copied" ? "Copied!" : "Copy failed"}
         </span>
-      ) : state === "failed" ? (
-        <span className="rounded-full bg-red-100 px-2 py-0.5 text-red-700">Copy failed</span>
-      ) : (
-        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
       )}
+      <div className="flex items-center justify-between gap-2 rounded-full bg-petcare-sage py-1 pl-4 pr-1">
+        <span className="min-w-0 truncate font-mono text-xs font-medium tracking-wide text-petcare-primary sm:text-sm">
+          {code}
+        </span>
+        <button
+          type="button"
+          onClick={handleCopy}
+          aria-label={`Copy PetVax code ${code}`}
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-petcare-primary shadow-sm transition hover:bg-petcare-card ${FOCUS}`}
+        >
+          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+          Copy
+        </button>
+      </div>
       <span role="status" aria-live="polite" className="sr-only">
         {state === "copied" ? "Copied!" : state === "failed" ? "Copy failed" : ""}
       </span>
-    </button>
+    </div>
   );
 }
 
-function OperationsTabs() {
-  const link =
-    "rounded-lg px-4 py-2.5 text-sm font-medium text-petcare-heading/70 hover:bg-petcare-sage";
+function KpiCard({ value, label, hint }) {
   return (
-    <nav aria-label="Clinic operations" className="mt-6 flex flex-wrap gap-1">
-      <span
-        aria-current="page"
-        className="rounded-lg bg-petcare-sage px-4 py-2.5 text-sm font-semibold text-petcare-heading"
-      >
-        Bookings
-      </span>
-      <Link to="/admin/slots" className={link}>
-        Slot manager
-      </Link>
-      <Link to="/admin/clinic/settings" className={link}>
-        Settings
-      </Link>
-    </nav>
+    <div className={`${CARD} min-w-0 p-3 md:flex md:items-center md:gap-6 md:p-6`}>
+      <p className="text-2xl font-bold tabular-nums text-petcare-primary md:text-4xl">{value}</p>
+      <div className="mt-1 min-w-0 md:mt-0">
+        <p className="text-xs font-medium leading-tight text-petcare-heading/70 md:text-sm md:font-semibold md:text-petcare-heading">
+          {label}
+        </p>
+        <p className="mt-1 hidden text-xs text-petcare-heading/60 md:block">{hint}</p>
+      </div>
+    </div>
   );
 }
 
@@ -238,62 +257,119 @@ function DetailRow({ label, children }) {
   return (
     <div className="flex items-start justify-between gap-4 py-2.5 text-sm">
       <dt className="shrink-0 text-petcare-heading/60">{label}</dt>
-      <dd className="text-right font-medium text-petcare-heading">{children}</dd>
+      <dd className="min-w-0 break-words text-right font-medium text-petcare-heading">{children}</dd>
     </div>
   );
 }
 
-function BookingRow({ booking, busy, onDetails, onComplete, onCancel }) {
+function RowActions({ booking, busy, onDetails, onComplete, onCancel, stretch = false }) {
+  const grow = stretch ? "flex-1 min-w-[6.5rem]" : "";
   return (
-    <li className="rounded-xl border border-petcare-border bg-petcare-card p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-base font-semibold text-petcare-heading">
-            {formatShortDate(booking.slotDate)} · {formatTimeWindow(booking.slotStartTime, booking.slotEndTime)}
+    <div className="flex flex-wrap gap-2">
+      <button type="button" onClick={() => onDetails(booking)} className={`${btnSmOutline} ${grow}`}>
+        Details
+      </button>
+      {booking.status === "CONFIRMED" && (
+        <button
+          type="button"
+          onClick={() => onComplete(booking)}
+          disabled={busy}
+          className={`${btnSmPrimary} ${grow}`}
+        >
+          {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+          Mark Completed
+        </button>
+      )}
+      {isCancellable(booking) && (
+        <button
+          type="button"
+          onClick={() => onCancel(booking)}
+          disabled={busy}
+          className={`${btnSmOutline} text-red-700 ${grow}`}
+        >
+          Cancel
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** >= md: structured table row. */
+function QueueTableRow({ booking, busy, ...actions }) {
+  return (
+    <tr className="border-t border-[#E2E1D9] align-top">
+      <td className="px-4 py-4">
+        <p className="font-semibold text-petcare-heading">{booking.petName || "Unknown pet"}</p>
+        {(booking.petSpecies || booking.reason) && (
+          <p className="mt-0.5 max-w-[10rem] truncate text-xs text-petcare-heading/60" title={booking.reason || ""}>
+            {booking.petSpecies || booking.reason}
           </p>
-          <p className="mt-1 text-sm text-petcare-heading/70">
-            <span className="font-semibold text-petcare-heading">{booking.petName || "Unknown pet"}</span>
-            {booking.reason ? ` · ${booking.reason}` : ""}
+        )}
+      </td>
+      <td className="px-4 py-4">
+        <p className="font-medium text-petcare-heading">{booking.ownerName || "Unknown owner"}</p>
+        <p className="mt-0.5 max-w-[11rem] truncate text-xs text-petcare-heading/60" title={booking.ownerEmail || ""}>
+          {booking.ownerEmail || "No email on file"}
+        </p>
+      </td>
+      <td className="px-4 py-4">
+        <p className="whitespace-nowrap font-semibold text-petcare-heading">
+          {formatTimeWindow(booking.slotStartTime, booking.slotEndTime)}
+        </p>
+        <p className="mt-0.5 whitespace-nowrap text-xs text-petcare-heading/60">{formatShortDate(booking.slotDate)}</p>
+      </td>
+      <td className="px-4 py-4">
+        <StatusBadge status={booking.status} />
+      </td>
+      <td className="px-4 py-4">
+        <PaymentText booking={booking} />
+      </td>
+      <td className="px-4 py-4">
+        <CopyCodePill code={booking.petvaxShareCode} />
+      </td>
+      <td className="px-4 py-4">
+        <div className="max-w-[14rem]">
+          <RowActions booking={booking} busy={busy} {...actions} />
+        </div>
+      </td>
+    </tr>
+  );
+}
+
+/** < md: compact card. */
+function QueueCard({ booking, busy, ...actions }) {
+  return (
+    <li className={`${CARD} p-4`}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="truncate text-lg font-semibold text-petcare-heading">{booking.petName || "Unknown pet"}</p>
+          <p className="mt-0.5 truncate text-sm text-petcare-heading/70">
+            {booking.ownerName || "Unknown owner"}
+            {booking.petSpecies ? ` · ${booking.petSpecies}` : ""}
           </p>
         </div>
         <StatusBadge status={booking.status} />
       </div>
 
-      <div className="mt-4 grid gap-4 md:grid-cols-3 md:items-start">
-        <div className="min-w-0 text-sm">
-          <p className="font-medium text-petcare-heading">{booking.ownerName || "Unknown owner"}</p>
-          <p className="mt-0.5 break-all text-petcare-heading/70">{booking.ownerEmail || "No email on file"}</p>
-        </div>
-        <div>
-          <p className="mb-1.5 text-xs text-petcare-heading/60">PetVax code</p>
-          <CopyCodePill code={booking.petvaxShareCode} />
-        </div>
-        <div>
-          <p className="mb-1.5 text-xs text-petcare-heading/60">Payment</p>
-          <PaymentPill booking={booking} />
-        </div>
+      <div className="mt-3 flex items-center justify-between gap-3">
+        <p className="flex min-w-0 items-center gap-2 text-sm font-medium text-petcare-heading">
+          <Clock className="h-4 w-4 shrink-0 text-petcare-heading/60" aria-hidden="true" />
+          <span className="min-w-0">
+            {formatTimeWindow(booking.slotStartTime, booking.slotEndTime)}
+            <span className="block text-xs font-normal text-petcare-heading/60">
+              {formatShortDate(booking.slotDate)}
+            </span>
+          </span>
+        </p>
+        <PaymentText booking={booking} />
       </div>
 
-      <div className="mt-4 flex flex-wrap gap-3">
-        <button type="button" onClick={() => onDetails(booking)} className={btnOutline}>
-          Details
-        </button>
-        {booking.status === "CONFIRMED" && (
-          <button type="button" onClick={() => onComplete(booking)} disabled={busy} className={btnPrimary}>
-            {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-            Mark Completed
-          </button>
-        )}
-        {isCancellable(booking) && (
-          <button
-            type="button"
-            onClick={() => onCancel(booking)}
-            disabled={busy}
-            className={`${btnOutline} text-red-700`}
-          >
-            Cancel
-          </button>
-        )}
+      <div className="mt-3">
+        <CopyCodePill code={booking.petvaxShareCode} fullWidth />
+      </div>
+
+      <div className="mt-4">
+        <RowActions booking={booking} busy={busy} stretch {...actions} />
       </div>
     </li>
   );
@@ -488,6 +564,8 @@ function CancelModal({ booking, onClose, onCancelled, onStale }) {
 /* ---------- page ---------- */
 
 export default function AdminAppointments() {
+  const { clinicId } = useAuth();
+  const [clinicInfo, setClinicInfo] = useState({ clinicId: null, name: "", error: "" });
   const [allDates, setAllDates] = useState(true);
   const [date, setDate] = useState(manilaToday);
   const [statusFilter, setStatusFilter] = useState("ALL");
@@ -498,10 +576,29 @@ export default function AdminAppointments() {
   const [busyId, setBusyId] = useState(null);
   const [notice, setNotice] = useState(null); // { tone: "success" | "error", text }
 
+  const clinicName = clinicInfo.clinicId === clinicId ? clinicInfo.name : "";
+  const clinicInfoError = clinicInfo.clinicId === clinicId ? clinicInfo.error : "";
   const dateFilter = allDates ? "" : date;
   const requestKey = `${dateFilter || "all"}#${reloadKey}`;
 
   const reload = useCallback(() => setReloadKey((key) => key + 1), []);
+
+  useEffect(() => {
+    if (!clinicId) return undefined;
+    let cancelled = false;
+    getAdminClinic()
+      .then((clinic) => {
+        if (!cancelled) setClinicInfo({ clinicId, name: clinic.name || "", error: "" });
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setClinicInfo({ clinicId, name: "", error: getApiError(error).message });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [clinicId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -552,6 +649,8 @@ export default function AdminAppointments() {
     [visible],
   );
   const paidCount = visible.filter((booking) => booking.paymentStatus === "PAID").length;
+  const confirmedCount = visible.filter((booking) => booking.status === "CONFIRMED").length;
+  const heldCount = visible.filter((booking) => booking.status === "HELD").length;
 
   const selected = modal ? bookings.find((booking) => booking.bookingId === modal.bookingId) : null;
   const closeModal = () => setModal(null);
@@ -597,34 +696,37 @@ export default function AdminAppointments() {
   };
 
   const pillClass = (active) =>
-    `rounded-full px-4 py-1.5 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-petcare-secondary ${
+    `rounded-full px-4 py-1.5 text-xs font-semibold transition ${FOCUS} ${
       active ? "bg-petcare-primary text-white" : "bg-petcare-sage text-petcare-heading hover:bg-petcare-border/60"
     }`;
+
+  const queueHeading = allDates
+    ? "All bookings"
+    : date === manilaToday()
+      ? "Today’s bookings"
+      : `Bookings · ${formatShortDate(date)}`;
+
+  const rowHandlers = {
+    onDetails: openModal("details"),
+    onComplete: handleComplete,
+    onCancel: openModal("cancel"),
+  };
 
   return (
     <div className="min-h-screen bg-petcare-canvas text-petcare-heading">
       <Navbar />
-      <main className="mx-auto max-w-7xl px-4 pb-16 pt-8 md:px-8 md:pt-10">
-        <h1 className="text-3xl font-bold tracking-tight text-petcare-primary md:text-4xl">Clinic operations</h1>
-        <OperationsTabs />
-
-        <h2 className="mt-6 text-2xl font-bold text-petcare-primary">Appointments</h2>
-        <p className="mt-1 text-sm text-petcare-heading/70">
-          {allDates ? "All dates" : formatLongDate(date)} · All times PHT
-        </p>
-
-        <div className="mt-4 flex flex-col gap-3 md:flex-row md:items-center">
-          <label className="block md:flex-1">
-            <span className="sr-only">Search bookings</span>
-            <input
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search booking ref, pet, or owner"
-              className="w-full rounded-lg border border-petcare-border bg-petcare-card px-4 py-3 text-sm focus:border-petcare-secondary focus:outline-none focus:ring-2 focus:ring-petcare-secondary/30"
-            />
-          </label>
-          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-petcare-border bg-petcare-card px-4 py-2.5">
+      <main className="mx-auto max-w-7xl px-4 pb-16 pt-8 sm:px-6 lg:px-8 lg:pt-10">
+        <header className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#2D7A6E]">
+              {clinicName || "Clinic Workspace"}
+            </p>
+            <h1 className="mt-2 text-3xl font-bold tracking-tight text-petcare-primary md:text-4xl">Bookings</h1>
+            <p className="mt-2 max-w-2xl text-base text-petcare-heading/70">
+              Review scheduled visits, verify PetVax share codes, and update booking statuses.
+            </p>
+          </div>
+          <div className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-[#E2E1D9] bg-white px-4 py-2.5 sm:w-auto sm:justify-end">
             <label className="inline-flex items-center gap-2 text-sm font-semibold">
               <input
                 type="checkbox"
@@ -634,17 +736,56 @@ export default function AdminAppointments() {
               />
               All dates
             </label>
-            <label className="block">
+            <label className="flex min-w-0 items-center gap-2">
+              <CalendarDays className="h-4 w-4 shrink-0 text-petcare-secondary" aria-hidden="true" />
               <span className="sr-only">Appointment date</span>
               <input
                 type="date"
                 value={date}
                 disabled={allDates}
                 onChange={(event) => event.target.value && setDate(event.target.value)}
-                className="rounded-lg border border-petcare-border bg-petcare-card px-3 py-1.5 text-sm font-semibold text-petcare-primary focus:border-petcare-secondary focus:outline-none focus:ring-2 focus:ring-petcare-secondary/30 disabled:opacity-50"
+                className="min-w-0 rounded-lg border border-petcare-border bg-white px-3 py-1.5 text-sm font-semibold text-petcare-primary focus:border-petcare-secondary focus:outline-none focus:ring-2 focus:ring-petcare-secondary/30 disabled:opacity-50"
               />
             </label>
           </div>
+        </header>
+        {clinicInfoError && (
+          <p role="alert" className="mt-3 text-sm text-red-700">
+            We couldn’t load the clinic name: {clinicInfoError}
+          </p>
+        )}
+
+        {/* KPI summary */}
+        <section aria-label="Summary" className="mt-6 grid grid-cols-3 gap-3 md:gap-6">
+          <KpiCard
+            value={loading || error ? "—" : String(visible.length).padStart(2, "0")}
+            label={visible.length === 1 ? "Booking" : "Bookings"}
+            hint={loading || error ? "In this view" : `${heldCount} held · ${counts.COMPLETED || 0} completed`}
+          />
+          <KpiCard
+            value={loading || error ? "—" : String(confirmedCount).padStart(2, "0")}
+            label="Confirmed"
+            hint="Active and upcoming"
+          />
+          <KpiCard
+            value={loading || error ? "—" : formatPeso(paidTotal)}
+            label="Payments received"
+            hint={loading || error ? "PHP, paid bookings" : `${paidCount} paid · PHP`}
+          />
+        </section>
+
+        {/* Filters */}
+        <div className="mt-8 flex flex-col gap-3 md:flex-row md:items-center">
+          <label className="block md:flex-1">
+            <span className="sr-only">Search bookings</span>
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search booking ref, pet, or owner"
+              className="w-full rounded-lg border border-petcare-border bg-white px-4 py-3 text-sm focus:border-petcare-secondary focus:outline-none focus:ring-2 focus:ring-petcare-secondary/30"
+            />
+          </label>
         </div>
 
         <div role="group" aria-label="Filter by status" className="mt-4 flex flex-wrap gap-2">
@@ -683,12 +824,13 @@ export default function AdminAppointments() {
           </div>
         )}
 
-        {!loading && !error && (
-          <p className="mt-4 rounded-xl bg-petcare-sage p-4 text-sm font-medium text-petcare-primary">
-            {visible.length} {visible.length === 1 ? "booking" : "bookings"} · {paidCount} paid · Total paid{" "}
-            {formatPeso(paidTotal)}
+        {/* Queue */}
+        <div className="mt-8 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h2 className="text-2xl font-bold text-petcare-primary">{queueHeading}</h2>
+          <p className="text-sm text-petcare-heading/60">
+            {!loading && !error ? `${visible.length} of ${bookings.length} · ` : ""}All times PHT
           </p>
-        )}
+        </div>
 
         {loading && (
           <p role="status" className="mt-6 flex items-center gap-2 text-sm">
@@ -718,7 +860,7 @@ export default function AdminAppointments() {
         )}
 
         {!loading && !error && visible.length === 0 && (
-          <p className="mt-4 rounded-xl border border-petcare-border bg-petcare-card p-6 text-sm">
+          <p className={`${CARD} mt-4 p-6 text-sm`}>
             {bookings.length === 0
               ? "No bookings yet for this view. New appointments will appear here as owners book."
               : "No bookings match these filters."}
@@ -726,18 +868,44 @@ export default function AdminAppointments() {
         )}
 
         {visible.length > 0 && (
-          <ul className="mt-4 space-y-4">
-            {visible.map((booking) => (
-              <BookingRow
-                key={booking.bookingId}
-                booking={booking}
-                busy={busyId === booking.bookingId}
-                onDetails={openModal("details")}
-                onComplete={handleComplete}
-                onCancel={openModal("cancel")}
-              />
-            ))}
-          </ul>
+          <>
+            {/* >= md: table */}
+            <div className={`${CARD} mt-4 hidden overflow-x-auto md:block`}>
+              <table className="w-full min-w-[56rem] border-collapse text-left text-sm">
+                <thead className="bg-[#F1F1EA] text-petcare-heading/70">
+                  <tr>
+                    {["Pet", "Owner", "Slot", "Status", "Payment", "PetVax record", "Actions"].map((heading) => (
+                      <th key={heading} scope="col" className="px-4 py-3.5 text-sm font-medium">
+                        {heading}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {visible.map((booking) => (
+                    <QueueTableRow
+                      key={booking.bookingId}
+                      booking={booking}
+                      busy={busyId === booking.bookingId}
+                      {...rowHandlers}
+                    />
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* < md: cards */}
+            <ul className="mt-4 space-y-3 md:hidden">
+              {visible.map((booking) => (
+                <QueueCard
+                  key={booking.bookingId}
+                  booking={booking}
+                  busy={busyId === booking.bookingId}
+                  {...rowHandlers}
+                />
+              ))}
+            </ul>
+          </>
         )}
 
         {!loading && !error && (

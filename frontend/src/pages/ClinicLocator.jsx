@@ -351,8 +351,8 @@ export default function ClinicLocator() {
           <p className="mt-1 text-sm text-petcare-heading/70">The right care, close to home.</p>
 
           <form onSubmit={handleSubmit} className="mt-4 flex flex-col gap-3 lg:flex-row">
-            <div className="flex flex-1 gap-2">
-              <label className="relative flex-1">
+            <div className="flex min-w-0 flex-1 gap-2">
+              <label className="relative min-w-0 flex-1">
                 <span className="sr-only">City or barangay</span>
                 <Search
                   className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-petcare-secondary"

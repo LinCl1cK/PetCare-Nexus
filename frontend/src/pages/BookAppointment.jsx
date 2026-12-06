@@ -212,7 +212,7 @@ function SelectStep({ clinicId, clinic, triageSessionId, form, onFormChange, onH
             </p>
           )}
           {!pets.loading && !pets.error && pets.pets.length === 0 && (
-            <p className="text-sm">
+            <p className="break-words text-sm">
               You have no pets yet.{" "}
               <Link to="/pets" className="font-semibold underline">
                 Add a pet
@@ -606,7 +606,7 @@ function BookingFlow({ clinicId }) {
       <Navbar />
       <main className="mx-auto max-w-7xl px-4 py-8 md:px-8">
         <h1 className="text-3xl font-bold md:text-4xl">Book a vet visit</h1>
-        <p className="mt-2 text-petcare-heading/70">{clinic.name} · One step closer to feeling better.</p>
+        <p className="mt-2 break-words text-petcare-heading/70">{clinic.name} · One step closer to feeling better.</p>
         <p className="mt-4 flex gap-2 text-sm text-petcare-secondary">
           <Link to="/clinics" className="hover:underline">
             Clinic

@@ -15,6 +15,8 @@ import {
 } from "../components/booking/bookingUtils";
 import { useAuth } from "../hooks/useAuth";
 import { deleteAdminSlot, getAdminSlots } from "../services/slotApi";
+import { getAdminClinic } from "../services/adminClinicApi";
+import { getApiError } from "../utils/apiErrors";
 
 const STATUS_META = {
   AVAILABLE: { label: "Available", tone: "bg-petcare-sage text-petcare-primary" },
@@ -115,6 +117,7 @@ function DeleteSlotModal({ slot, onClose, onDeleted, onStale }) {
 
 export default function AdminSlots() {
   const { clinicId } = useAuth();
+  const [clinicInfo, setClinicInfo] = useState({ clinicId: null, name: "", error: "" });
   const [date, setDate] = useState(manilaToday);
   const [reloadKey, setReloadKey] = useState(0);
   const [result, setResult] = useState({ date: null, slots: [], error: null, code: null });
@@ -122,7 +125,26 @@ export default function AdminSlots() {
   const [pendingDelete, setPendingDelete] = useState(null);
   const refreshedHolds = useRef(new Set());
 
+  const clinicName = clinicInfo.clinicId === clinicId ? clinicInfo.name : "";
+  const clinicInfoError = clinicInfo.clinicId === clinicId ? clinicInfo.error : "";
   const reload = useCallback(() => setReloadKey((key) => key + 1), []);
+
+  useEffect(() => {
+    if (!clinicId) return undefined;
+    let cancelled = false;
+    getAdminClinic()
+      .then((clinic) => {
+        if (!cancelled) setClinicInfo({ clinicId, name: clinic.name || "", error: "" });
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setClinicInfo({ clinicId, name: "", error: getApiError(error).message });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [clinicId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -168,28 +190,19 @@ export default function AdminSlots() {
   return (
     <div className="min-h-screen bg-petcare-canvas text-petcare-heading">
       <Navbar />
-      <main className="mx-auto max-w-7xl px-4 py-8 md:px-8">
-        <h1 className="text-3xl font-bold text-petcare-primary md:text-4xl">Clinic operations</h1>
-        <nav aria-label="Clinic operations" className="mt-6 flex flex-wrap gap-1">
-          <Link to="/admin/appointments" className="rounded-lg px-4 py-2.5 text-sm font-medium text-petcare-heading/70 hover:bg-petcare-sage">
-            Bookings
-          </Link>
-          <span
-            aria-current="page"
-            className="rounded-lg bg-petcare-sage px-4 py-2.5 text-sm font-semibold text-petcare-heading"
-          >
-            Slot manager
-          </span>
-          <Link to="/admin/clinic/settings" className="rounded-lg px-4 py-2.5 text-sm font-medium text-petcare-heading/70 hover:bg-petcare-sage">
-            Settings
-          </Link>
-        </nav>
-
-        <h2 className="mt-6 text-2xl font-bold text-petcare-primary">Slot manager</h2>
-        <p className="mt-1 text-sm text-petcare-heading/70">Manage availability · All times PHT</p>
-
-        <div className="mt-4 flex flex-col gap-4 rounded-xl border border-petcare-border bg-petcare-card p-5 sm:flex-row sm:items-center sm:justify-between">
-          <div>
+      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+        <header className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#2D7A6E]">
+              {clinicName || "Clinic Workspace"}
+            </p>
+            <h1 className="mt-2 text-3xl font-bold text-petcare-primary md:text-4xl">Time slots</h1>
+            <p className="mt-2 max-w-2xl text-base text-petcare-heading/70">
+              Manage daily consultation availability and appointment windows.
+            </p>
+          </div>
+          <div className="flex w-full flex-col gap-4 rounded-xl border border-petcare-border bg-petcare-card p-4 sm:w-auto sm:flex-row sm:items-end sm:justify-end">
+            <div>
             <label className="block">
               <span className="sr-only">Schedule date</span>
               <input
@@ -210,9 +223,15 @@ export default function AdminSlots() {
             className="inline-flex items-center justify-center gap-2 rounded-lg bg-petcare-primary px-8 py-3 font-semibold text-white transition hover:bg-petcare-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-petcare-secondary focus-visible:ring-offset-2 disabled:opacity-60"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
-            Add Slots
+            Add slots
           </button>
-        </div>
+          </div>
+        </header>
+        {clinicInfoError && (
+          <p role="alert" className="mt-3 text-sm text-red-700">
+          We couldn’t load the clinic name: {clinicInfoError}
+          </p>
+        )}
 
         {!loading && !error && (
           <p className="mt-6 rounded-xl bg-petcare-sage p-4 text-sm font-medium text-petcare-primary">

@@ -61,7 +61,7 @@ function classifyError(error) {
 
 function AssistantBubble({ children }) {
   return (
-    <div className="max-w-[92%] rounded-2xl rounded-tl-md bg-petcare-sage px-4 py-3 text-base leading-relaxed text-petcare-heading">
+    <div className="max-w-[92%] break-words rounded-2xl rounded-tl-md bg-petcare-sage px-4 py-3 text-base leading-relaxed text-petcare-heading">
       {children}
     </div>
   );

@@ -42,6 +42,35 @@ public class UserRepository {
         return Optional.of(toUserDocument(uid, snapshot));
     }
 
+    public UserDocument updateNames(String uid, String firstName, String lastName) {
+        DocumentReference reference = document(uid);
+        Map<String, Object> updates = Map.of(
+                "firstName", firstName,
+                "lastName", lastName,
+                "fullName", composeFullName(firstName, lastName));
+
+        try {
+            firestore.runTransaction(transaction -> {
+                DocumentSnapshot snapshot = transaction.get(reference).get();
+                if (!snapshot.exists()) {
+                    throw new ApiException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "User profile was not found");
+                }
+                transaction.update(reference, updates);
+                return null;
+            }).get();
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw internalError("User profile update was interrupted");
+        } catch (ExecutionException ex) {
+            if (ex.getCause() instanceof ApiException apiException) {
+                throw apiException;
+            }
+            throw internalError("Failed to update user profile");
+        }
+
+        return toUserDocument(uid, read(reference));
+    }
+
     public UserDocument createUserIfAbsent(String uid, String firstName, String lastName,
                                            String email, UserRole role) {
         DocumentReference reference = document(uid);

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Navigate, useLocation } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import { sendPasswordResetEmail } from "firebase/auth";
 import { AlertCircle, Check, Loader2 } from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
@@ -446,6 +446,7 @@ export default function Login() {
                 {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
                 {isRegister ? "Create Account" : "Log In"}
               </button>
+
             </form>
 
             <>
@@ -517,6 +518,26 @@ export default function Login() {
             <p className="mt-6 text-center text-xs text-petcare-heading/60">
               Your pets, appointments, and records — together.
             </p>
+
+            {isRegister && (
+              <p className="mt-3 text-center text-xs text-petcare-heading/60">
+                By creating an account you agree to our{" "}
+                <Link
+                  to="/terms"
+                  className="rounded underline hover:text-petcare-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-petcare-secondary"
+                >
+                  Terms of Service
+                </Link>{" "}
+                and{" "}
+                <Link
+                  to="/privacy"
+                  className="rounded underline hover:text-petcare-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-petcare-secondary"
+                >
+                  Privacy Policy
+                </Link>
+                .
+              </p>
+            )}
           </div>
 
           <p className="mt-8 text-center text-sm text-petcare-heading/60">

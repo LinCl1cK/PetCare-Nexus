@@ -32,18 +32,7 @@ public class FirebaseConfig {
         if (!FirebaseApp.getApps().isEmpty()) {
             app = FirebaseApp.getInstance();
         } else {
-            GoogleCredentials credentials;
-            String credentialsPath = System.getenv(CREDENTIALS_ENV);
-
-            if (credentialsPath != null && !credentialsPath.isBlank()) {
-                try (InputStream in = new FileInputStream(credentialsPath.trim())) {
-                    credentials = GoogleCredentials.fromStream(in);
-                }
-            } else {
-                try (InputStream in = new ClassPathResource(CLASSPATH_CREDENTIALS).getInputStream()) {
-                    credentials = GoogleCredentials.fromStream(in);
-                }
-            }
+            GoogleCredentials credentials = loadCredentials();
 
             HttpTransport transport = new GzipTolerantHttpTransport(
                     GoogleNetHttpTransport.newTrustedTransport());
@@ -57,6 +46,35 @@ public class FirebaseConfig {
 
         log.info("Initialized Firebase projectId={}", app.getOptions().getProjectId());
         return app;
+    }
+
+    /**
+     * Credential resolution order:
+     * <ol>
+     *   <li>{@code GOOGLE_APPLICATION_CREDENTIALS} file path (explicit override).</li>
+     *   <li>{@code firebase-service-account.json} on the classpath (local development).</li>
+     *   <li>Application Default Credentials: the Cloud Run runtime service account in production.</li>
+     * </ol>
+     */
+    private GoogleCredentials loadCredentials() throws IOException {
+        String credentialsPath = System.getenv(CREDENTIALS_ENV);
+        if (credentialsPath != null && !credentialsPath.isBlank()) {
+            log.info("Firebase credentials: file from {}", CREDENTIALS_ENV);
+            try (InputStream in = new FileInputStream(credentialsPath.trim())) {
+                return GoogleCredentials.fromStream(in);
+            }
+        }
+
+        ClassPathResource classpathCredentials = new ClassPathResource(CLASSPATH_CREDENTIALS);
+        if (classpathCredentials.exists()) {
+            log.info("Firebase credentials: classpath {}", CLASSPATH_CREDENTIALS);
+            try (InputStream in = classpathCredentials.getInputStream()) {
+                return GoogleCredentials.fromStream(in);
+            }
+        }
+
+        log.info("Firebase credentials: Application Default Credentials (runtime service account)");
+        return GoogleCredentials.getApplicationDefault();
     }
 
     @Bean

@@ -34,7 +34,7 @@ export default function TriageDetailModal({ session, onClose }) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="triage-detail-title"
-        className="max-h-[92vh] w-full overflow-y-auto rounded-t-2xl bg-petcare-card p-6 shadow-2xl sm:max-w-xl sm:rounded-2xl"
+        className="max-h-[90dvh] w-full min-w-0 overflow-y-auto rounded-t-2xl bg-petcare-card p-6 shadow-2xl sm:max-w-xl sm:rounded-2xl"
       >
         <div className="mb-4 flex items-start justify-between gap-3">
           <h2 id="triage-detail-title" className="text-2xl font-bold text-petcare-primary">

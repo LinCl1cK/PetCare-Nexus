@@ -205,7 +205,7 @@ export default function AdminClinicSetup() {
                     error={errors.address}
                     hint="Locate the address to preview it on the map."
                   >
-                    <div className="flex flex-col gap-2 sm:flex-row">
+                    <div className="flex flex-col gap-2.5 sm:flex-row">
                       <input
                         type="text"
                         value={form.address}
@@ -234,13 +234,15 @@ export default function AdminClinicSetup() {
               </Card>
 
               <Card title="Live map preview" className="lg:col-start-2 lg:row-span-2 lg:row-start-1">
-                <MapPreview
-                  status={mapStatus}
-                  lat={located?.lat}
-                  lng={located?.lng}
-                  clinicName={form.name.trim()}
-                  address={form.address.trim()}
-                />
+                <div className="mt-4">
+                  <MapPreview
+                    status={mapStatus}
+                    lat={located?.lat}
+                    lng={located?.lng}
+                    clinicName={form.name.trim()}
+                    address={form.address.trim()}
+                  />
+                </div>
               </Card>
 
               <Card

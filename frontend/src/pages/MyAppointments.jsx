@@ -159,7 +159,7 @@ function DetailRow({ label, children }) {
   return (
     <div className="flex items-start justify-between gap-4 py-2.5 text-sm">
       <dt className="shrink-0 text-petcare-heading/60">{label}</dt>
-      <dd className="text-right font-medium text-petcare-heading">{children}</dd>
+      <dd className="min-w-0 break-words text-right font-medium text-petcare-heading">{children}</dd>
     </div>
   );
 }
@@ -177,12 +177,12 @@ function BookingCard({ booking, now, past, onDetails, onCancel, onDownload }) {
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-start justify-between gap-2">
-            <h3 className="min-w-0 text-base font-semibold text-petcare-heading md:text-lg">
+            <h3 className="min-w-0 break-words text-base font-semibold text-petcare-heading md:text-lg">
               {visitTitle(booking)}
             </h3>
             <StatusBadge booking={booking} now={now} />
           </div>
-          <p className="mt-1.5 text-sm text-petcare-heading/70">{booking.clinicName}</p>
+          <p className="mt-1.5 break-words text-sm text-petcare-heading/70">{booking.clinicName}</p>
           <p className="mt-1 text-sm text-petcare-heading/70">
             {formatShortDate(booking.slotDate)} · {formatTimeWindow(booking.slotStartTime, booking.slotEndTime)}
           </p>
