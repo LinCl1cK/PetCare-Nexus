@@ -1,0 +1,10 @@
+{
+  "appId": "com.petcarenexus.app",
+  "appName": "PetCare Nexus",
+  "webDir": "dist",
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  }
+}

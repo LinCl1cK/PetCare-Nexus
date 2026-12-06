@@ -23,6 +23,8 @@ const secondaryButton =
   "inline-flex w-full items-center justify-center gap-2 rounded-lg border border-petcare-border bg-petcare-card px-4 py-3 font-semibold text-petcare-heading transition hover:bg-petcare-sage focus:outline-none focus-visible:ring-2 focus-visible:ring-petcare-secondary disabled:opacity-60";
 const fieldClass =
   "mt-2 w-full rounded-lg border border-petcare-border bg-petcare-card px-3 py-3 text-sm text-petcare-heading focus:border-petcare-secondary focus:outline-none focus:ring-2 focus:ring-petcare-secondary/30";
+const isTauriDesktop =
+  typeof window !== "undefined" && Boolean(window.__TAURI_INTERNALS__);
 
 function SummaryCard({ clinicName, clinicAddress, petName, date, startTime, endTime, fee, children }) {
   const rows = [
@@ -364,9 +366,11 @@ function SelectStep({ clinicId, clinic, triageSessionId, form, onFormChange, onH
 }
 
 function HeldStep({ booking, clinic, onExpired, onReleased, onStale }) {
+  const navigate = useNavigate();
   const [releasing, setReleasing] = useState(false);
   const [error, setError] = useState(null);
   const [redirecting, setRedirecting] = useState(false);
+  const [checkoutOpened, setCheckoutOpened] = useState(false);
 
   const handleRelease = async () => {
     setReleasing(true);
@@ -392,7 +396,13 @@ function HeldStep({ booking, clinic, onExpired, onReleased, onStale }) {
       if (!res?.checkoutUrl) {
         throw new Error("Missing checkout URL");
       }
-      // Stay in the loading state: the browser is leaving for Maya.
+      if (isTauriDesktop) {
+        const { openUrl } = await import("@tauri-apps/plugin-opener");
+        await openUrl(res.checkoutUrl);
+        setCheckoutOpened(true);
+        setRedirecting(false);
+        return;
+      }
       window.location.assign(res.checkoutUrl);
     } catch (err) {
       const code = errorCode(err);
@@ -433,13 +443,33 @@ function HeldStep({ booking, clinic, onExpired, onReleased, onStale }) {
         <button
           type="button"
           onClick={handleCheckout}
-          disabled={releasing || redirecting}
+          disabled={releasing || redirecting || (isTauriDesktop && checkoutOpened)}
           className={primaryButton}
         >
           {redirecting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-          {redirecting ? "Redirecting to Maya Checkout..." : "Proceed to Payment"}
+          {redirecting
+            ? isTauriDesktop
+              ? "Opening Maya Checkout..."
+              : "Redirecting to Maya Checkout..."
+            : checkoutOpened
+              ? "Maya Checkout Opened"
+              : "Proceed to Payment"}
         </button>
-        <button type="button" onClick={handleRelease} disabled={releasing || redirecting} className={secondaryButton}>
+        {isTauriDesktop && checkoutOpened && (
+          <button
+            type="button"
+            onClick={() => navigate(`/bookings/${encodeURIComponent(booking.bookingId)}/return`)}
+            className={secondaryButton}
+          >
+            Check Payment Status
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={handleRelease}
+          disabled={releasing || redirecting || (isTauriDesktop && checkoutOpened)}
+          className={secondaryButton}
+        >
           {releasing && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
           Release Hold
         </button>

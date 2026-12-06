@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { AlertTriangle, ArrowUp, ChevronDown, Loader2, RefreshCw, RotateCcw } from "lucide-react";
 import Navbar from "../components/Navbar";
@@ -31,7 +31,13 @@ const SYMPTOM_CHIPS = [
 ];
 const MIN_CHARS = 10;
 const MAX_CHARS = 1500;
-const HISTORY_LIMIT = 5;
+const HISTORY_LIMIT = 20;
+const URGENCY_FILTERS = [
+  { value: "all", label: "All" },
+  { value: "EMERGENCY", label: "Emergency" },
+  { value: "URGENT", label: "Urgent" },
+  { value: "ROUTINE", label: "Routine" },
+];
 
 function removeFragment(text, fragment) {
   const index = text.toLowerCase().indexOf(fragment.toLowerCase());
@@ -117,6 +123,10 @@ export default function TeleTriage() {
   const [history, setHistory] = useState([]);
   const [historyStatus, setHistoryStatus] = useState("loading");
   const [historyError, setHistoryError] = useState("");
+  const [historySearch, setHistorySearch] = useState("");
+  const [urgencyFilter, setUrgencyFilter] = useState("all");
+  const [historyPetFilter, setHistoryPetFilter] = useState("all");
+  const [oldestFirst, setOldestFirst] = useState(false);
   const [detail, setDetail] = useState(null);
 
   const resultRef = useRef(null);
@@ -190,6 +200,48 @@ export default function TeleTriage() {
     petsStatus !== "loading" && !submitting && trimmedLength >= MIN_CHARS && trimmedLength <= MAX_CHARS;
   const counterTone =
     trimmedLength > 0 && trimmedLength < MIN_CHARS ? "text-triage-urgent-text" : "text-petcare-heading/60";
+  const visibleHistory = useMemo(() => {
+    const term = historySearch.trim().toLowerCase();
+    return history
+      .filter((session) => {
+        if (urgencyFilter !== "all" && String(session.urgency || "").toUpperCase() !== urgencyFilter) return false;
+        if (historyPetFilter !== "all") {
+          const selectedPet = pets.find((item) => String(item.petId) === historyPetFilter);
+          const sessionPetId = session.petId == null ? "" : String(session.petId);
+          const matchesSelectedPet =
+            sessionPetId === historyPetFilter ||
+            (!sessionPetId &&
+              selectedPet &&
+              String(session.petName || "").toLowerCase() === String(selectedPet.name || "").toLowerCase());
+          if (!matchesSelectedPet) return false;
+        }
+        if (!term) return true;
+        return [
+          session.petName,
+          session.species,
+          session.symptoms,
+          session.notes,
+          session.summary,
+        ].some((value) => String(value || "").toLowerCase().includes(term));
+      })
+      .sort((a, b) => {
+        const difference = (Date.parse(a.createdAt) || 0) - (Date.parse(b.createdAt) || 0);
+        return oldestFirst ? difference : -difference;
+      });
+  }, [history, historySearch, urgencyFilter, historyPetFilter, oldestFirst, pets]);
+  const urgencyCounts = useMemo(() => {
+    const counts = { all: history.length, EMERGENCY: 0, URGENT: 0, ROUTINE: 0 };
+    history.forEach((session) => {
+      const urgency = String(session.urgency || "").toUpperCase();
+      if (Object.hasOwn(counts, urgency)) counts[urgency] += 1;
+    });
+    return counts;
+  }, [history]);
+  const hasHistoryFilters =
+    Boolean(historySearch.trim()) ||
+    urgencyFilter !== "all" ||
+    historyPetFilter !== "all" ||
+    oldestFirst;
 
   // Bring the result into view, especially on phones where it renders below the form.
   useEffect(() => {
@@ -524,8 +576,79 @@ export default function TeleTriage() {
             Recent triage assessments
           </h2>
           <p className="mt-1 text-sm text-petcare-heading/70">
-            Past checks for all your pets, newest first. Times shown in Philippine time (PHT).
+            Past checks for all your pets. Times shown in Philippine time (PHT).
           </p>
+
+          {historyStatus === "ready" && (
+            <div className="mt-4 space-y-3">
+              <div className="flex flex-wrap items-end gap-3">
+                <label className="w-full sm:min-w-64 sm:flex-1">
+                  <span className="mb-1 block text-xs font-medium text-petcare-heading/70">Search assessments</span>
+                  <input
+                    type="search"
+                    value={historySearch}
+                    onChange={(event) => setHistorySearch(event.target.value)}
+                    placeholder="Search pet name, symptoms, or notes"
+                    className="w-full rounded-lg border border-petcare-border bg-petcare-card px-3 py-2.5 text-sm focus:border-petcare-secondary focus:outline-none focus:ring-2 focus:ring-petcare-secondary/30"
+                  />
+                </label>
+                <label className="w-full sm:w-auto">
+                  <span className="mb-1 block text-xs font-medium text-petcare-heading/70">Pet</span>
+                  <select
+                    value={historyPetFilter}
+                    onChange={(event) => setHistoryPetFilter(event.target.value)}
+                    className="w-full rounded-lg border border-petcare-border bg-petcare-card px-3 py-2.5 text-sm sm:min-w-40"
+                  >
+                    <option value="all">All pets</option>
+                    {pets.map((item) => (
+                      <option key={item.petId} value={String(item.petId)}>{item.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  aria-pressed={oldestFirst}
+                  onClick={() => setOldestFirst((value) => !value)}
+                  className="rounded-lg border border-petcare-border bg-petcare-card px-3 py-2.5 text-sm font-semibold text-petcare-heading transition hover:bg-petcare-sage"
+                >
+                  {oldestFirst ? "Oldest first" : "Newest first"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHistorySearch("");
+                    setUrgencyFilter("all");
+                    setHistoryPetFilter("all");
+                    setOldestFirst(false);
+                  }}
+                  disabled={!hasHistoryFilters}
+                  className="rounded-lg border border-petcare-border bg-petcare-card px-3 py-2.5 text-sm font-semibold text-petcare-heading transition hover:bg-petcare-sage disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Clear filters
+                </button>
+              </div>
+              <div role="group" aria-label="Filter assessments by urgency" className="flex flex-wrap gap-2">
+                {URGENCY_FILTERS.map((filter) => (
+                  <button
+                    key={filter.value}
+                    type="button"
+                    aria-pressed={urgencyFilter === filter.value}
+                    onClick={() => setUrgencyFilter(filter.value)}
+                    className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-semibold transition ${
+                      urgencyFilter === filter.value
+                        ? "bg-petcare-primary text-white"
+                        : "border border-petcare-border bg-petcare-card text-petcare-heading hover:bg-petcare-sage"
+                    }`}
+                  >
+                    {filter.label}
+                    <span className={`rounded-full px-1.5 text-xs ${urgencyFilter === filter.value ? "bg-white/20" : "bg-petcare-sage"}`}>
+                      {urgencyCounts[filter.value]}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="mt-4">
             {historyStatus === "loading" && (
@@ -562,9 +685,15 @@ export default function TeleTriage() {
               </div>
             )}
 
+            {historyStatus === "ready" && history.length > 0 && visibleHistory.length === 0 && (
+              <div className="rounded-xl border border-dashed border-petcare-border bg-petcare-card p-5 text-center">
+                <p className="text-sm text-petcare-heading/70">No records match your current filters</p>
+              </div>
+            )}
+
             {historyStatus === "ready" && history.length > 0 && (
-              <ul className="divide-y divide-petcare-border overflow-hidden rounded-xl border border-petcare-border bg-petcare-card">
-                {history.map((session) => (
+              visibleHistory.length > 0 && <ul className="divide-y divide-petcare-border overflow-hidden rounded-xl border border-petcare-border bg-petcare-card">
+                {visibleHistory.map((session) => (
                   <HistoryRow key={session.sessionId} session={session} onOpen={setDetail} />
                 ))}
               </ul>
