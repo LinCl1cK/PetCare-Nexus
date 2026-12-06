@@ -6,6 +6,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
+import java.util.Locale;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -16,6 +17,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.util.UriComponentsBuilder;
 
 /** Server-side wrapper around Google Maps and OpenStreetMap geocoding APIs. */
 @Component
@@ -26,6 +29,7 @@ public class GeocodingClient {
     private static final String NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
     private static final String PHOTON_URL = "https://photon.komoot.io/api/";
     private static final String OSM_USER_AGENT = "PetCareNexus/1.0 (https://petcare-nexus-81cc4.web.app)";
+    private static final int RESPONSE_SNIPPET_LENGTH = 200;
 
     public record LatLng(double lat, double lng) {}
 
@@ -65,55 +69,85 @@ public class GeocodingClient {
 
     public LatLng geocode(String address) {
         if (address == null || address.isBlank()) throw geocodeFailed();
+        String query = normalizeQuery(address);
 
         if (apiKey != null && !apiKey.isBlank()) {
-            LatLng googleResult = geocodeWithGoogle(address);
-            if (googleResult != null) return googleResult;
+            LatLng googleResult = geocodeWithGoogle(query);
+            if (googleResult != null) {
+                logResolved("Google", googleResult);
+                return googleResult;
+            }
         }
 
-        LatLng nominatimResult = geocodeWithNominatim(address);
-        if (nominatimResult != null) return nominatimResult;
-        LatLng photonResult = geocodeWithPhoton(address);
-        if (photonResult != null) return photonResult;
+        LatLng nominatimResult = geocodeWithNominatim(query);
+        if (nominatimResult != null) {
+            logResolved("Nominatim", nominatimResult);
+            return nominatimResult;
+        }
+        LatLng photonResult = geocodeWithPhoton(query);
+        if (photonResult != null) {
+            logResolved("Photon", photonResult);
+            return photonResult;
+        }
         throw geocodeFailed();
     }
 
-    private LatLng geocodeWithGoogle(String address) {
+    private LatLng geocodeWithGoogle(String query) {
+        ResponseEntity<String> response = null;
         try {
-            GeocodeResponse response = restClient.get()
-                    .uri(GEOCODE_URL + "?address={address}&region=ph&key={key}", address, apiKey)
+            response = restClient.get()
+                    .uri(GEOCODE_URL + "?address={address}&region=ph&key={key}", query, apiKey)
                     .retrieve()
-                    .body(GeocodeResponse.class);
-            if (response == null
-                    || !"OK".equals(response.status())
-                    || response.results() == null
-                    || response.results().isEmpty()
-                    || response.results().get(0).geometry() == null
-                    || response.results().get(0).geometry().location() == null) {
-                log.info("Google geocoding returned no usable result (status={})",
-                        response == null ? "null" : response.status());
+                    .toEntity(String.class);
+            if (!isJson(response) || response.getBody() == null) {
+                logParseFailure("Google", response);
                 return null;
             }
 
-            Location location = response.results().get(0).geometry().location();
+            GeocodeResponse result = objectMapper.readValue(response.getBody(), GeocodeResponse.class);
+            if (result == null
+                    || !"OK".equals(result.status())
+                    || result.results() == null
+                    || result.results().isEmpty()
+                    || result.results().get(0).geometry() == null
+                    || result.results().get(0).geometry().location() == null) {
+                log.info("Google geocoding returned no usable result (status={})",
+                        result == null ? "null" : result.status());
+                return null;
+            }
+
+            Location location = result.results().get(0).geometry().location();
             return new LatLng(location.lat(), location.lng());
+        } catch (RestClientResponseException ex) {
+            logRequestFailure("Google", ex);
+            return null;
+        } catch (JsonProcessingException ex) {
+            logParseFailure("Google", response);
+            return null;
         } catch (RestClientException ex) {
-            // Do not log the exception message: it can contain the request URL (and therefore the API key).
-            log.warn("Geocoding request failed: {}", ex.getClass().getSimpleName());
+            log.warn("Google geocoding request failed: {}", ex.getClass().getSimpleName());
             return null;
         }
     }
 
-    private LatLng geocodeWithNominatim(String address) {
+    private LatLng geocodeWithNominatim(String query) {
+        ResponseEntity<String> response = null;
         try {
-            ResponseEntity<String> response = restClient.get()
-                    .uri(NOMINATIM_URL + "?format=json&limit=1&q={address}", address)
+            response = restClient.get()
+                    .uri(UriComponentsBuilder.fromUriString(NOMINATIM_URL)
+                            .queryParam("format", "jsonv2")
+                            .queryParam("limit", 1)
+                            .queryParam("countrycodes", "ph")
+                            .queryParam("q", query)
+                            .build()
+                            .encode()
+                            .toUri())
                     .header(HttpHeaders.USER_AGENT, OSM_USER_AGENT)
                     .accept(MediaType.APPLICATION_JSON)
                     .retrieve()
                     .toEntity(String.class);
             if (!isJson(response) || response.getBody() == null) {
-                log.warn("Nominatim geocoding returned a non-JSON response");
+                logParseFailure("Nominatim", response);
                 return null;
             }
 
@@ -122,46 +156,110 @@ public class GeocodingClient {
             if (results == null || results.isEmpty()) return null;
 
             NominatimResult result = results.get(0);
-            if (result == null || result.lat() == null || result.lon() == null) return null;
+            if (result == null || result.lat() == null || result.lon() == null) {
+                logParseFailure("Nominatim", response);
+                return null;
+            }
             double lat = Double.parseDouble(result.lat());
             double lng = Double.parseDouble(result.lon());
-            if (!Double.isFinite(lat) || !Double.isFinite(lng)) return null;
+            if (!Double.isFinite(lat) || !Double.isFinite(lng)) {
+                logParseFailure("Nominatim", response);
+                return null;
+            }
             return new LatLng(lat, lng);
-        } catch (RestClientException | JsonProcessingException | NumberFormatException ex) {
+        } catch (RestClientResponseException ex) {
+            logRequestFailure("Nominatim", ex);
+            return null;
+        } catch (JsonProcessingException | NumberFormatException ex) {
+            logParseFailure("Nominatim", response);
+            return null;
+        } catch (RestClientException ex) {
             log.warn("Nominatim geocoding failed: {}", ex.getClass().getSimpleName());
             return null;
         }
     }
 
-    private LatLng geocodeWithPhoton(String address) {
+    private LatLng geocodeWithPhoton(String query) {
+        ResponseEntity<String> response = null;
         try {
-            ResponseEntity<String> response = restClient.get()
-                    .uri(PHOTON_URL + "?q={address}&limit=1", address)
+            response = restClient.get()
+                    .uri(UriComponentsBuilder.fromUriString(PHOTON_URL)
+                            .queryParam("q", query)
+                            .queryParam("limit", 1)
+                            .build()
+                            .encode()
+                            .toUri())
                     .header(HttpHeaders.USER_AGENT, OSM_USER_AGENT)
                     .accept(MediaType.APPLICATION_JSON)
                     .retrieve()
                     .toEntity(String.class);
             if (!isJson(response) || response.getBody() == null) {
-                log.warn("Photon geocoding returned a non-JSON response");
+                logParseFailure("Photon", response);
                 return null;
             }
 
             PhotonResponse result = objectMapper.readValue(response.getBody(), PhotonResponse.class);
             if (result == null || result.features() == null || result.features().isEmpty()) return null;
             PhotonFeature feature = result.features().get(0);
-            if (feature == null || feature.geometry() == null) return null;
+            if (feature == null || feature.geometry() == null) {
+                logParseFailure("Photon", response);
+                return null;
+            }
             List<Double> coordinates = feature.geometry().coordinates();
             if (coordinates == null || coordinates.size() < 2
-                    || coordinates.get(0) == null || coordinates.get(1) == null) return null;
+                    || coordinates.get(0) == null || coordinates.get(1) == null) {
+                logParseFailure("Photon", response);
+                return null;
+            }
 
             double lng = coordinates.get(0);
             double lat = coordinates.get(1);
-            if (!Double.isFinite(lat) || !Double.isFinite(lng)) return null;
+            if (!Double.isFinite(lat) || !Double.isFinite(lng)) {
+                logParseFailure("Photon", response);
+                return null;
+            }
             return new LatLng(lat, lng);
-        } catch (RestClientException | JsonProcessingException ex) {
+        } catch (RestClientResponseException ex) {
+            logRequestFailure("Photon", ex);
+            return null;
+        } catch (JsonProcessingException ex) {
+            logParseFailure("Photon", response);
+            return null;
+        } catch (RestClientException ex) {
             log.warn("Photon geocoding failed: {}", ex.getClass().getSimpleName());
             return null;
         }
+    }
+
+    private static String normalizeQuery(String address) {
+        String query = address.trim();
+        return query.toLowerCase(Locale.ROOT).contains("philippines")
+                ? query
+                : query + ", Philippines";
+    }
+
+    private static void logResolved(String provider, LatLng coordinates) {
+        log.info("{} geocoding resolved coordinates: ({}, {})",
+                provider, coordinates.lat(), coordinates.lng());
+    }
+
+    private static void logParseFailure(String provider, ResponseEntity<String> response) {
+        log.warn("{} geocoding response could not be parsed (status={}, body={})",
+                provider,
+                response == null ? "unknown" : response.getStatusCode(),
+                bodySnippet(response == null ? null : response.getBody()));
+    }
+
+    private static void logRequestFailure(String provider, RestClientResponseException exception) {
+        log.warn("{} geocoding request failed (status={}, body={})",
+                provider, exception.getStatusCode(), bodySnippet(exception.getResponseBodyAsString()));
+    }
+
+    private static String bodySnippet(String body) {
+        if (body == null || body.isBlank()) return "<empty>";
+        String flattened = body.replaceAll("\\s+", " ").trim();
+        if (flattened.length() <= RESPONSE_SNIPPET_LENGTH) return flattened;
+        return flattened.substring(0, RESPONSE_SNIPPET_LENGTH) + "...";
     }
 
     private static boolean isJson(ResponseEntity<?> response) {
