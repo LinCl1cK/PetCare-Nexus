@@ -1,21 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
-  Activity,
   AlertTriangle,
   Check,
   CheckCircle2,
   Clock,
   CreditCard,
   Loader2,
-  LogOut,
   Plus,
   RefreshCw,
-  ShieldCheck,
   X,
 } from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
-import { pingAdmin } from "../services/meApi";
 import { getPets } from "../services/petApi";
 import { getTriageHistory } from "../services/triageApi";
 import { getOwnerBookings } from "../services/bookingApi";
@@ -81,6 +77,14 @@ function formatPaymentAmount(booking) {
   return formatPeso(amount);
 }
 
+function manilaYearMonth(timestamp) {
+  return new Intl.DateTimeFormat("en-CA", {
+    year: "numeric",
+    month: "2-digit",
+    timeZone: "Asia/Manila",
+  }).format(new Date(timestamp));
+}
+
 function TriageBadge({ level }) {
   const style = TRIAGE_STYLES[level] ?? TRIAGE_STYLES.ROUTINE;
   const Icon = style.icon;
@@ -115,14 +119,13 @@ function StatCard({ value, shortLabel, title, description }) {
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { firebaseUser, profile, role, clinicId, authError, refreshClaims, logout } = useAuth();
+  const { firebaseUser, profile, authError } = useAuth();
 
   const [notice, setNotice] = useState(null);
-  const [refreshing, setRefreshing] = useState(false);
-  const [refreshStatus, setRefreshStatus] = useState(null);
-  const [pinging, setPinging] = useState(false);
-  const [pingResult, setPingResult] = useState(null);
-  const [signingOut, setSigningOut] = useState(false);
+  const [paymentSearch, setPaymentSearch] = useState("");
+  const [paymentPetFilter, setPaymentPetFilter] = useState("all");
+  const [paymentPeriodFilter, setPaymentPeriodFilter] = useState("all");
+  const [paymentFilterNow] = useState(() => Date.now());
 
   const [pets, setPets] = useState([]);
   const [petsStatus, setPetsStatus] = useState("loading");
@@ -248,70 +251,10 @@ export default function Dashboard() {
   const firstName = profile?.firstName || displayName;
   const greeting = greetingForHour(new Date().getHours());
 
-  const handleRefresh = async () => {
-    setRefreshing(true);
-    setRefreshStatus(null);
-    try {
-      const result = await refreshClaims();
-      setRefreshStatus({
-        ok: true,
-        message: `Claims refreshed. role=${result.role ?? "none"}, clinicId=${
-          result.clinicId ?? "none"
-        }`,
-      });
-    } catch (error) {
-      setRefreshStatus({
-        ok: false,
-        message: error?.apiError?.message || error?.message || "Failed to refresh claims.",
-      });
-    } finally {
-      setRefreshing(false);
-    }
-  };
-
-  const handlePing = async () => {
-    setPinging(true);
-    setPingResult(null);
-    try {
-      const data = await pingAdmin();
-      setPingResult({ label: "200 OK", body: data });
-    } catch (error) {
-      const status = error?.response?.status;
-      const body =
-        error?.apiError ||
-        error?.response?.data || {
-          status: status ?? null,
-          message: error?.message || "Request failed.",
-        };
-      setPingResult({
-        label: status === 403 ? "403 FORBIDDEN" : `${status ?? "ERROR"}`,
-        body,
-      });
-    } finally {
-      setPinging(false);
-    }
-  };
-
-  const handleSignOut = async () => {
-    setSigningOut(true);
-    try {
-      await logout();
-    } catch {
-      setSigningOut(false);
-    }
-  };
-
   const btnPrimary =
     "inline-flex items-center justify-center gap-2 rounded-lg bg-petcare-primary px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-petcare-secondary disabled:cursor-not-allowed disabled:opacity-60";
   const btnOutline =
     "inline-flex items-center justify-center gap-2 rounded-lg border border-petcare-border bg-petcare-card px-4 py-2.5 text-sm font-semibold text-petcare-heading transition hover:bg-petcare-sage disabled:cursor-not-allowed disabled:opacity-60";
-
-  const devRows = [
-    { label: "UID", value: firebaseUser?.uid },
-    { label: "Email", value: firebaseUser?.email || profile?.email },
-    { label: "Full Name", value: profile?.fullName },
-    { label: "Clinic ID", value: clinicId ?? "none" },
-  ];
 
   const upcomingAppointments = appointments
     .filter((appointment) =>
@@ -324,8 +267,48 @@ export default function Dashboard() {
     .slice(0, 3);
   const paymentHistory = appointments
     .filter(isPaymentHistoryBooking)
-    .sort((a, b) => paymentTimestamp(b) - paymentTimestamp(a))
-    .slice(0, 5);
+    .sort((a, b) => paymentTimestamp(b) - paymentTimestamp(a));
+  const filteredPaymentHistory = paymentHistory.filter((booking) => {
+    const term = paymentSearch.trim().toLowerCase();
+    if (
+      term &&
+      ![
+        booking.petName,
+        booking.reason,
+        booking.bookingId,
+        booking.mayaPaymentId,
+        booking.paymentReference,
+      ].some((value) => String(value || "").toLowerCase().includes(term))
+    ) {
+      return false;
+    }
+
+    if (paymentPetFilter !== "all") {
+      const selectedPet = pets.find((pet) => String(pet.petId) === paymentPetFilter);
+      const bookingPetId = booking.petId == null ? "" : String(booking.petId);
+      if (
+        bookingPetId !== paymentPetFilter &&
+        (!selectedPet ||
+          String(booking.petName || "").toLowerCase() !== String(selectedPet.name || "").toLowerCase())
+      ) {
+        return false;
+      }
+    }
+
+    if (paymentPeriodFilter === "month") {
+      const timestamp = paymentTimestamp(booking);
+      const currentMonth = manilaYearMonth(paymentFilterNow);
+      if (!timestamp || manilaYearMonth(timestamp) !== currentMonth) return false;
+    } else if (paymentPeriodFilter === "30days") {
+      const timestamp = paymentTimestamp(booking);
+      if (!timestamp || timestamp < paymentFilterNow - 30 * 24 * 60 * 60 * 1000 || timestamp > paymentFilterNow) {
+        return false;
+      }
+    }
+    return true;
+  }).slice(0, 5);
+  const hasPaymentFilters =
+    Boolean(paymentSearch.trim()) || paymentPetFilter !== "all" || paymentPeriodFilter !== "all";
 
   return (
     <div className="min-h-screen bg-petcare-canvas text-petcare-heading">
@@ -671,6 +654,59 @@ export default function Dashboard() {
             <SectionHeading>
               <span id="payments-heading">Payment history</span>
             </SectionHeading>
+            {appointmentsStatus === "ready" && paymentHistory.length > 0 && (
+              <div className="mb-3 space-y-3">
+                <div className="flex flex-wrap items-end gap-3">
+                  <label className="w-full sm:min-w-56 sm:flex-1">
+                    <span className="mb-1 block text-xs font-medium text-petcare-heading/70">Search payments</span>
+                    <input
+                      type="search"
+                      value={paymentSearch}
+                      onChange={(event) => setPaymentSearch(event.target.value)}
+                      placeholder="Pet, reason, or reference ID"
+                      className="w-full rounded-lg border border-petcare-border bg-petcare-card px-3 py-2.5 text-sm focus:border-petcare-secondary focus:outline-none focus:ring-2 focus:ring-petcare-secondary/30"
+                    />
+                  </label>
+                  <label className="w-full sm:w-auto">
+                    <span className="mb-1 block text-xs font-medium text-petcare-heading/70">Pet</span>
+                    <select
+                      value={paymentPetFilter}
+                      onChange={(event) => setPaymentPetFilter(event.target.value)}
+                      className="w-full rounded-lg border border-petcare-border bg-petcare-card px-3 py-2.5 text-sm sm:min-w-36"
+                    >
+                      <option value="all">All pets</option>
+                      {pets.map((pet) => (
+                        <option key={pet.petId} value={String(pet.petId)}>{pet.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="w-full sm:w-auto">
+                    <span className="mb-1 block text-xs font-medium text-petcare-heading/70">Period</span>
+                    <select
+                      value={paymentPeriodFilter}
+                      onChange={(event) => setPaymentPeriodFilter(event.target.value)}
+                      className="w-full rounded-lg border border-petcare-border bg-petcare-card px-3 py-2.5 text-sm sm:min-w-36"
+                    >
+                      <option value="all">All</option>
+                      <option value="month">This month</option>
+                      <option value="30days">Last 30 days</option>
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPaymentSearch("");
+                      setPaymentPetFilter("all");
+                      setPaymentPeriodFilter("all");
+                    }}
+                    disabled={!hasPaymentFilters}
+                    className="rounded-lg border border-petcare-border bg-petcare-card px-3 py-2.5 text-sm font-semibold text-petcare-heading transition hover:bg-petcare-sage disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Clear filters
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="divide-y divide-petcare-border rounded-xl border border-petcare-border bg-petcare-card">
               {appointmentsStatus === "loading" && (
                 <p role="status" className="px-5 py-6 text-center text-sm text-petcare-heading/70">
@@ -687,7 +723,12 @@ export default function Dashboard() {
                   No completed payments yet
                 </p>
               )}
-              {appointmentsStatus === "ready" && paymentHistory.map((booking) => (
+              {appointmentsStatus === "ready" && paymentHistory.length > 0 && filteredPaymentHistory.length === 0 && (
+                <p className="px-5 py-6 text-center text-sm text-petcare-heading/70">
+                  No records match your current filters
+                </p>
+              )}
+              {appointmentsStatus === "ready" && filteredPaymentHistory.map((booking) => (
                 <div key={booking.bookingId} className="flex items-start gap-3 px-5 py-4">
                   <CreditCard
                     className="mt-0.5 h-5 w-5 shrink-0 text-petcare-secondary"
@@ -710,99 +751,6 @@ export default function Dashboard() {
             </div>
           </section>
         </div>
-
-        <details className="group mt-12 rounded-xl border border-petcare-border bg-petcare-card">
-          <summary className="flex cursor-pointer list-none items-center gap-2 px-5 py-4 text-sm font-semibold text-petcare-heading">
-            <ShieldCheck className="h-4 w-4 text-petcare-secondary" aria-hidden="true" />
-            Developer tools: Auth &amp; RBAC verification (Sprint 1)
-          </summary>
-
-          <div className="space-y-6 border-t border-petcare-border px-5 py-5">
-            <div>
-              <div className="mb-3 flex items-center justify-between">
-                <h3 className="text-base font-semibold text-petcare-heading">Current user</h3>
-                <span className="rounded-full bg-petcare-sage px-3 py-1 text-xs font-bold tracking-wide text-petcare-primary">
-                  {role ?? "NO ROLE"}
-                </span>
-              </div>
-              <dl className="divide-y divide-petcare-border">
-                {devRows.map((row) => (
-                  <div key={row.label} className="flex flex-col gap-1 py-2.5 sm:flex-row sm:gap-4">
-                    <dt className="w-28 shrink-0 text-sm font-medium text-petcare-heading/60">
-                      {row.label}
-                    </dt>
-                    <dd className="break-all text-sm text-petcare-heading">{row.value || "—"}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-
-            <div>
-              <button
-                type="button"
-                onClick={handleRefresh}
-                disabled={refreshing}
-                className={btnPrimary}
-              >
-                {refreshing ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <RefreshCw className="h-4 w-4" />
-                )}
-                Refresh Claims
-              </button>
-              {refreshStatus && (
-                <p
-                  role="status"
-                  className="mt-3 rounded-lg border border-petcare-border bg-petcare-sage px-3 py-2 text-sm"
-                >
-                  {refreshStatus.message}
-                </p>
-              )}
-            </div>
-
-            <div>
-              <button type="button" onClick={handlePing} disabled={pinging} className={btnPrimary}>
-                {pinging ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Activity className="h-4 w-4" />
-                )}
-                Test Admin Ping (GET /api/admin/ping)
-              </button>
-              {pingResult && (
-                <div className="mt-3">
-                  <p className="mb-2 text-sm font-semibold text-petcare-heading">
-                    Response: {pingResult.label}
-                  </p>
-                  <pre className="overflow-x-auto rounded-lg border border-petcare-border bg-petcare-sage p-4 text-xs leading-relaxed text-petcare-heading">
-                    {JSON.stringify(pingResult.body, null, 2)}
-                  </pre>
-                </div>
-              )}
-            </div>
-
-            <div className="flex flex-wrap gap-3 border-t border-petcare-border pt-5">
-              <Link to="/admin/verify" className={btnOutline}>
-                <ShieldCheck className="h-4 w-4" />
-                Go to /admin/verify
-              </Link>
-              <button
-                type="button"
-                onClick={handleSignOut}
-                disabled={signingOut}
-                className={btnOutline}
-              >
-                {signingOut ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <LogOut className="h-4 w-4" />
-                )}
-                Sign Out
-              </button>
-            </div>
-          </div>
-        </details>
       </main>
 
       <PetProfileModal

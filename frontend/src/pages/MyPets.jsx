@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle2, PawPrint, Plus, RefreshCw } from "lucide-react";
 import Navbar from "../components/Navbar";
 import PetAvatar from "../components/pets/PetAvatar";
@@ -9,6 +9,18 @@ import { formatAge, formatWeight } from "../components/pets/petUtils";
 import { btnOutline, btnPrimary } from "../components/ui/FormStyles";
 import { getPets } from "../services/petApi";
 import { getApiError } from "../utils/apiErrors";
+
+const SPECIES_FILTERS = [
+  { value: "all", label: "All" },
+  { value: "dog", label: "Dog" },
+  { value: "cat", label: "Cat" },
+  { value: "other", label: "Other" },
+];
+
+function speciesGroup(species) {
+  const value = String(species || "").trim().toLowerCase();
+  return value === "dog" || value === "cat" ? value : "other";
+}
 
 function PetCard({ pet, onView, onEdit, onDelete }) {
   const details = [
@@ -115,6 +127,8 @@ export default function MyPets() {
   const [loadError, setLoadError] = useState("");
   const [modal, setModal] = useState(null); // { type: "create" | "view" | "edit" | "delete", pet? }
   const [notice, setNotice] = useState("");
+  const [search, setSearch] = useState("");
+  const [speciesFilter, setSpeciesFilter] = useState("all");
 
   const load = useCallback(async () => {
     try {
@@ -176,6 +190,28 @@ export default function MyPets() {
     closeModal();
   };
 
+  const filteredPets = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return pets.filter((pet) => {
+      if (speciesFilter !== "all" && speciesGroup(pet.species) !== speciesFilter) return false;
+      if (!term) return true;
+      return [pet.name, pet.breed].some((value) => String(value || "").toLowerCase().includes(term));
+    });
+  }, [pets, search, speciesFilter]);
+  const speciesCounts = useMemo(
+    () =>
+      pets.reduce(
+        (counts, pet) => {
+          counts[speciesGroup(pet.species)] += 1;
+          counts.all += 1;
+          return counts;
+        },
+        { all: 0, dog: 0, cat: 0, other: 0 },
+      ),
+    [pets],
+  );
+  const hasActiveFilters = Boolean(search.trim()) || speciesFilter !== "all";
+
   return (
     <div className="min-h-screen bg-petcare-canvas text-petcare-heading">
       <Navbar />
@@ -203,6 +239,54 @@ export default function MyPets() {
           >
             <CheckCircle2 className="h-4 w-4 shrink-0 text-petcare-secondary" aria-hidden="true" />
             {notice}
+          </div>
+        )}
+
+        {status === "ready" && pets.length > 0 && (
+          <div className="mt-6 space-y-3">
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="w-full sm:min-w-64 sm:flex-1">
+                <span className="mb-1 block text-xs font-medium text-petcare-heading/70">Search pets</span>
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Search by name or breed"
+                  className="w-full rounded-lg border border-petcare-border bg-petcare-card px-3 py-2.5 text-sm focus:border-petcare-secondary focus:outline-none focus:ring-2 focus:ring-petcare-secondary/30"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch("");
+                  setSpeciesFilter("all");
+                }}
+                disabled={!hasActiveFilters}
+                className="rounded-lg border border-petcare-border bg-petcare-card px-3 py-2.5 text-sm font-semibold text-petcare-heading transition hover:bg-petcare-sage disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Clear filters
+              </button>
+            </div>
+            <div role="group" aria-label="Filter pets by species" className="flex flex-wrap gap-2">
+              {SPECIES_FILTERS.map((filter) => (
+                <button
+                  key={filter.value}
+                  type="button"
+                  aria-pressed={speciesFilter === filter.value}
+                  onClick={() => setSpeciesFilter(filter.value)}
+                  className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-semibold transition ${
+                    speciesFilter === filter.value
+                      ? "bg-petcare-primary text-white"
+                      : "border border-petcare-border bg-petcare-card text-petcare-heading hover:bg-petcare-sage"
+                  }`}
+                >
+                  {filter.label}
+                  <span className={`rounded-full px-1.5 text-xs ${speciesFilter === filter.value ? "bg-white/20" : "bg-petcare-sage"}`}>
+                    {speciesCounts[filter.value]}
+                  </span>
+                </button>
+              ))}
+            </div>
           </div>
         )}
 
@@ -251,9 +335,15 @@ export default function MyPets() {
             </div>
           )}
 
-          {status === "ready" && pets.length > 0 && (
+          {status === "ready" && pets.length > 0 && filteredPets.length === 0 && (
+            <div className="rounded-2xl border border-dashed border-petcare-border bg-petcare-card p-8 text-center">
+              <p className="text-sm text-petcare-heading/70">No records match your current filters</p>
+            </div>
+          )}
+
+          {status === "ready" && filteredPets.length > 0 && (
             <div className="grid gap-4 md:grid-cols-2 md:gap-6">
-              {pets.map((pet) => (
+              {filteredPets.map((pet) => (
                 <PetCard
                   key={pet.petId}
                   pet={pet}

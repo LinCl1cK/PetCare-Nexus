@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">PetCare Nexus</string>
+    <string name="title_activity_main">PetCare Nexus</string>
+    <string name="package_name">com.petcarenexus.app</string>
+    <string name="custom_url_scheme">com.petcarenexus.app</string>
+</resources>

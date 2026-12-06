@@ -24,7 +24,7 @@ export default function Login() {
     clearError,
   } = useAuth();
 
-  const [mode, setMode] = useState("signin");
+  const [mode, setMode] = useState(() => (location.pathname === "/register" ? "register" : "signin"));
   const [accountType, setAccountType] = useState("owner");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -52,11 +52,17 @@ export default function Login() {
   const returnToBooking =
     role === "OWNER" &&
     typeof requestedLocation?.pathname === "string" &&
-    requestedLocation.pathname.startsWith("/book/");
-  const redirectDestination = returnToBooking
+    (requestedLocation.pathname.startsWith("/book/") ||
+      /^\/bookings\/[^/]+\/return\/?$/.test(requestedLocation.pathname));
+  const returnToClinic =
+    role === "OWNER" &&
+    typeof requestedLocation?.pathname === "string" &&
+    /^\/clinics(?:\/|$)/.test(requestedLocation.pathname);
+  const returnToRequestedLocation = returnToBooking || returnToClinic;
+  const redirectDestination = returnToRequestedLocation
     ? { pathname: requestedLocation.pathname, search: requestedLocation.search || "" }
     : authenticatedDestination;
-  const redirectState = returnToBooking ? requestedLocation.state : undefined;
+  const redirectState = returnToRequestedLocation ? requestedLocation.state : undefined;
 
   const completingAdminRegistration = isRegister && isAdminTab && submitting;
   if (

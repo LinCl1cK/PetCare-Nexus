@@ -1,14 +1,20 @@
-import { useEffect, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { Check, Loader2 } from "lucide-react";
 import Navbar from "../components/Navbar";
 import HoldCountdownBanner from "../components/booking/HoldCountdownBanner";
 import { errorCode, errorMessage, formatDate, formatTimeRange } from "../components/booking/bookingUtils";
 import { formatPeso } from "../components/clinic/clinicUtils";
+import { useAuth } from "../hooks/useAuth";
 import { getBooking, verifyBookingPayment } from "../services/bookingApi";
 
 const POLL_INTERVAL_MS = 2000;
 const MAX_ATTEMPTS = 15;
+const isCapacitorNative =
+  typeof window !== "undefined" && Boolean(window.Capacitor?.isNativePlatform?.());
+const isTauriDesktop =
+  typeof window !== "undefined" && Boolean(window.__TAURI_INTERNALS__);
+const isNativeApp = isCapacitorNative || isTauriDesktop;
 
 // Codes after which polling can never succeed, so it stops straight away.
 const FATAL_CODES = new Set(["BOOKING_NOT_FOUND", "NOT_YOUR_BOOKING", "CHECKOUT_NOT_STARTED", "PAYMENT_NOT_CONFIGURED"]);
@@ -402,7 +408,60 @@ function ReturnFlow({ bookingId, failedFlag }) {
 export default function BookingReturn() {
   const { bookingId } = useParams();
   const [searchParams] = useSearchParams();
+  const location = useLocation();
+  const { firebaseUser, loading } = useAuth();
   const failedFlag = searchParams.get("status") === "failed";
+  const returnPath = `/bookings/${encodeURIComponent(bookingId)}/return`;
+  const returnSearch = location.search;
+  const deepLink = `petcarenexus://bookings/${encodeURIComponent(bookingId)}/return${returnSearch}`;
+  const redirectedToApp = useRef(false);
+
+  useEffect(() => {
+    if (loading || firebaseUser || isNativeApp || redirectedToApp.current) return;
+    redirectedToApp.current = true;
+    window.location.href = deepLink;
+  }, [deepLink, firebaseUser, loading]);
+
+  if (loading) {
+    return (
+      <Shell>
+        <p role="status" className="mt-8 flex items-center justify-center gap-2 text-sm text-petcare-heading/70">
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          Preparing your payment return...
+        </p>
+      </Shell>
+    );
+  }
+
+  if (!firebaseUser) {
+    return (
+      <Shell>
+        <div className={`${cardClass} text-center`}>
+          <h1 className="text-2xl font-bold md:text-3xl">
+            {isNativeApp ? "Sign in to confirm your payment" : "Return to PetCare Nexus"}
+          </h1>
+          <p className="mt-3 text-sm text-petcare-heading/70">
+            {isNativeApp
+              ? "Sign in to securely verify your booking payment."
+              : "Open the PetCare Nexus app to securely verify your booking payment."}
+          </p>
+          {!isNativeApp && (
+            <a href={deepLink} className={`${primaryLink} mt-6`}>
+              Open PetCare Nexus App
+            </a>
+          )}
+          <Link
+            to="/login"
+            state={{ from: { pathname: returnPath, search: returnSearch } }}
+            className={`${isNativeApp ? primaryLink : secondaryLink} mt-3`}
+          >
+            {isNativeApp ? "Sign in to continue" : "Sign in on web instead"}
+          </Link>
+        </div>
+      </Shell>
+    );
+  }
+
   // Keyed so each booking/outcome starts from its own initial phase.
   return <ReturnFlow key={`${bookingId}:${failedFlag}`} bookingId={bookingId} failedFlag={failedFlag} />;
 }

@@ -3,15 +3,22 @@ import { Link } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, Download, Loader2, MapPin, RefreshCw, X } from "lucide-react";
 import Navbar from "../components/Navbar";
 import Modal from "../components/booking/Modal";
-import { errorCode, errorMessage } from "../components/booking/bookingUtils";
+import { errorCode, errorMessage, manilaToday } from "../components/booking/bookingUtils";
 import { cancelOwnerBooking, getOwnerBookings } from "../services/bookingApi";
+import { getPets } from "../services/petApi";
 import { downloadBookingReceiptPdf } from "../utils/receiptPdf";
 
-const UPCOMING_STATUSES = ["CONFIRMED", "HELD"];
 const PAST_STATUSES = ["COMPLETED", "CANCELLED", "EXPIRED"];
 const EMPTY_BOOKINGS = Object.freeze([]);
 const MAX_REASON = 300;
 const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+const STATUS_FILTERS = [
+  { value: "all", label: "All" },
+  { value: "confirmed", label: "Confirmed" },
+  { value: "pending", label: "Pending / Held" },
+  { value: "completed", label: "Completed" },
+  { value: "cancelled", label: "Cancelled" },
+];
 
 const btnPrimary =
   "inline-flex items-center justify-center gap-2 rounded-lg bg-petcare-primary px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-petcare-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-petcare-secondary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60";
@@ -136,6 +143,14 @@ function compareUpcoming(a, b) {
     (a.slotDate || "").localeCompare(b.slotDate || "") ||
     (a.slotStartTime || "").localeCompare(b.slotStartTime || "")
   );
+}
+
+function statusCategory(booking) {
+  if (booking.status === "CONFIRMED") return "confirmed";
+  if (booking.status === "HELD") return "pending";
+  if (booking.status === "COMPLETED") return "completed";
+  if (booking.status === "CANCELLED" || booking.status === "EXPIRED") return "cancelled";
+  return null;
 }
 
 function cancelledByLabel(value) {
@@ -476,9 +491,14 @@ function CancelModal({ booking, onClose, onCancelled, onStale }) {
 /* ---------- page ---------- */
 
 export default function MyAppointments() {
-  const [tab, setTab] = useState("upcoming");
   const [reloadKey, setReloadKey] = useState(0);
   const [result, setResult] = useState({ key: -1, bookings: [], error: null });
+  const [pets, setPets] = useState([]);
+  const [petsError, setPetsError] = useState("");
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [petFilter, setPetFilter] = useState("all");
+  const [dateFilter, setDateFilter] = useState("all");
   const [now, setNow] = useState(() => Date.now());
   const [modal, setModal] = useState(null); // { type: "details" | "cancel" | "receipt", bookingId }
   const [notice, setNotice] = useState(null); // { tone: "success" | "error", text }
@@ -504,6 +524,20 @@ export default function MyAppointments() {
     };
   }, [reloadKey]);
 
+  useEffect(() => {
+    let cancelled = false;
+    getPets()
+      .then((data) => {
+        if (!cancelled) setPets(Array.isArray(data) ? data : []);
+      })
+      .catch((err) => {
+        if (!cancelled) setPetsError(errorMessage(err, "Pet filter options are unavailable."));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const loading = result.key !== reloadKey;
   const bookings = loading ? EMPTY_BOOKINGS : result.bookings;
   const error = loading ? null : result.error;
@@ -516,13 +550,55 @@ export default function MyAppointments() {
     return () => clearInterval(timer);
   }, [hasHold]);
 
-  const upcoming = useMemo(
-    () => bookings.filter((b) => UPCOMING_STATUSES.includes(b.status)).sort(compareUpcoming),
-    [bookings],
-  );
-  const past = useMemo(() => bookings.filter((b) => PAST_STATUSES.includes(b.status)), [bookings]);
-
-  const visible = tab === "upcoming" ? upcoming : past;
+  const today = manilaToday();
+  const petOptions = useMemo(() => {
+    const options = new Map();
+    pets.forEach((pet) => {
+      if (pet.petId != null) options.set(String(pet.petId), { petId: String(pet.petId), name: pet.name || "Your pet" });
+    });
+    bookings.forEach((booking) => {
+      const id = String(booking.petId ?? booking.petName ?? "");
+      if (id && !options.has(id)) options.set(id, { petId: id, name: booking.petName || "Your pet" });
+    });
+    return [...options.values()];
+  }, [pets, bookings]);
+  const statusCounts = useMemo(() => {
+    const counts = { all: bookings.length, confirmed: 0, pending: 0, completed: 0, cancelled: 0 };
+    bookings.forEach((booking) => {
+      const category = statusCategory(booking);
+      if (category) counts[category] += 1;
+    });
+    return counts;
+  }, [bookings]);
+  const visible = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return bookings
+      .filter((booking) => {
+        const category = statusCategory(booking);
+        if (statusFilter !== "all" && category !== statusFilter) return false;
+        if (petFilter !== "all" && String(booking.petId ?? booking.petName ?? "") !== petFilter) return false;
+        const slotDate = String(booking.slotDate || "").slice(0, 10);
+        if (dateFilter === "today" && slotDate !== today) return false;
+        if (dateFilter === "upcoming" && (!slotDate || slotDate < today)) return false;
+        if (dateFilter === "past" && (!slotDate || slotDate >= today)) return false;
+        if (!term) return true;
+        return [
+          booking.petName,
+          booking.clinicName,
+          booking.reason,
+          booking.bookingId,
+          booking.mayaPaymentId,
+        ].some((value) => String(value || "").toLowerCase().includes(term));
+      })
+      .sort((a, b) => {
+        const aPast = PAST_STATUSES.includes(a.status) || Boolean(a.slotDate && a.slotDate < today);
+        const bPast = PAST_STATUSES.includes(b.status) || Boolean(b.slotDate && b.slotDate < today);
+        if (aPast !== bPast) return aPast ? 1 : -1;
+        return aPast ? compareUpcoming(b, a) : compareUpcoming(a, b);
+      });
+  }, [bookings, search, statusFilter, petFilter, dateFilter, today]);
+  const hasActiveFilters =
+    Boolean(search.trim()) || statusFilter !== "all" || petFilter !== "all" || dateFilter !== "all";
   const selected = modal ? bookings.find((b) => b.bookingId === modal.bookingId) : null;
 
   const closeModal = () => setModal(null);
@@ -557,9 +633,9 @@ export default function MyAppointments() {
     });
   };
 
-  const tabClass = (active) =>
-    `rounded-lg px-4 py-2.5 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-petcare-secondary ${
-      active ? "bg-petcare-primary text-white" : "bg-petcare-card text-petcare-heading hover:bg-petcare-sage"
+  const filterClass = (active) =>
+    `rounded-full px-3 py-1.5 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-petcare-secondary ${
+      active ? "bg-petcare-primary text-white" : "border border-petcare-border bg-petcare-card text-petcare-heading hover:bg-petcare-sage"
     }`;
 
   return (
@@ -569,34 +645,77 @@ export default function MyAppointments() {
         <h1 className="text-3xl font-bold tracking-tight text-petcare-heading md:text-4xl">My Appointments</h1>
         <p className="mt-2 text-sm text-petcare-heading/70">Your pet’s care, all in one place.</p>
 
-        <div
-          role="tablist"
-          aria-label="Appointment lists"
-          className="mt-6 grid grid-cols-2 gap-1 rounded-xl border border-petcare-border bg-petcare-card p-1"
-        >
+        <div className="mt-6 flex flex-wrap items-end gap-3">
+          <label className="w-full sm:min-w-64 sm:flex-1">
+            <span className="mb-1 block text-xs font-medium text-petcare-heading/70">Search appointments</span>
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Pet, clinic, reason, or booking reference"
+              className="w-full rounded-lg border border-petcare-border bg-petcare-card px-3 py-2.5 text-sm focus:border-petcare-secondary focus:outline-none focus:ring-2 focus:ring-petcare-secondary/30"
+            />
+          </label>
+          <label className="w-full sm:w-auto">
+            <span className="mb-1 block text-xs font-medium text-petcare-heading/70">Pet</span>
+            <select
+              value={petFilter}
+              onChange={(event) => setPetFilter(event.target.value)}
+              className="w-full rounded-lg border border-petcare-border bg-petcare-card px-3 py-2.5 text-sm sm:min-w-40"
+            >
+              <option value="all">All pets</option>
+              {petOptions.map((pet) => (
+                <option key={pet.petId} value={pet.petId}>{pet.name}</option>
+              ))}
+            </select>
+          </label>
+          <label className="w-full sm:w-auto">
+            <span className="mb-1 block text-xs font-medium text-petcare-heading/70">Date</span>
+            <select
+              value={dateFilter}
+              onChange={(event) => setDateFilter(event.target.value)}
+              className="w-full rounded-lg border border-petcare-border bg-petcare-card px-3 py-2.5 text-sm sm:min-w-36"
+            >
+              <option value="all">All dates</option>
+              <option value="today">Today</option>
+              <option value="upcoming">Upcoming</option>
+              <option value="past">Past</option>
+            </select>
+          </label>
           <button
             type="button"
-            role="tab"
-            aria-selected={tab === "upcoming"}
-            onClick={() => setTab("upcoming")}
-            className={tabClass(tab === "upcoming")}
+            onClick={() => {
+              setSearch("");
+              setStatusFilter("all");
+              setPetFilter("all");
+              setDateFilter("all");
+            }}
+            disabled={!hasActiveFilters}
+            className="rounded-lg border border-petcare-border bg-petcare-card px-3 py-2.5 text-sm font-semibold text-petcare-heading transition hover:bg-petcare-sage disabled:cursor-not-allowed disabled:opacity-50"
           >
-            Upcoming{!loading && !error ? ` (${upcoming.length})` : ""}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "past"}
-            onClick={() => setTab("past")}
-            className={tabClass(tab === "past")}
-          >
-            Past &amp; Cancelled{!loading && !error ? ` (${past.length})` : ""}
+            Clear filters
           </button>
         </div>
+        {petsError && (
+          <p role="status" className="mt-2 text-xs text-petcare-heading/60">
+            Pet filter list unavailable; showing pets found in your appointments.
+          </p>
+        )}
 
-        <p className="mt-5 text-sm text-petcare-heading/70">
-          {tab === "upcoming" ? "Upcoming visits and active bookings" : "Past visits and cancelled bookings"}
-        </p>
+        <div role="group" aria-label="Filter appointments by status" className="mt-4 flex flex-wrap gap-2">
+          {STATUS_FILTERS.map((filter) => (
+            <button
+              key={filter.value}
+              type="button"
+              aria-pressed={statusFilter === filter.value}
+              onClick={() => setStatusFilter(filter.value)}
+              className={filterClass(statusFilter === filter.value)}
+            >
+              {filter.label}
+              {!loading && !error ? ` ${statusCounts[filter.value]}` : ""}
+            </button>
+          ))}
+        </div>
 
         {notice && (
           <div
@@ -636,21 +755,21 @@ export default function MyAppointments() {
           </div>
         )}
 
-        {!loading && !error && visible.length === 0 && (
+        {!loading && !error && bookings.length === 0 && (
           <div className="mt-6 rounded-xl border border-dashed border-petcare-border bg-petcare-card p-8 text-center">
-            <p className="text-base font-semibold text-petcare-heading">
-              {tab === "upcoming" ? "No upcoming appointments" : "Nothing here yet"}
-            </p>
+            <p className="text-base font-semibold text-petcare-heading">No appointments yet</p>
             <p className="mt-1 text-sm text-petcare-heading/70">
-              {tab === "upcoming"
-                ? "Find a clinic and book a time that works for you."
-                : "Completed, cancelled and expired bookings will show up here."}
+              Your completed, upcoming, and cancelled bookings will appear here.
             </p>
-            {tab === "upcoming" && (
-              <Link to="/clinics" className={`${btnPrimary} mt-4`}>
-                Find a clinic
-              </Link>
-            )}
+            <Link to="/clinics" className={`${btnPrimary} mt-4`}>
+              Find a clinic
+            </Link>
+          </div>
+        )}
+
+        {!loading && !error && bookings.length > 0 && visible.length === 0 && (
+          <div className="mt-6 rounded-xl border border-dashed border-petcare-border bg-petcare-card p-8 text-center">
+            <p className="text-sm text-petcare-heading/70">No records match your current filters</p>
           </div>
         )}
 
@@ -661,7 +780,7 @@ export default function MyAppointments() {
                 key={booking.bookingId}
                 booking={booking}
                 now={now}
-                past={tab === "past"}
+                past={PAST_STATUSES.includes(booking.status) || Boolean(booking.slotDate && booking.slotDate < today)}
                 onDetails={openModal("details")}
                 onCancel={openModal("cancel")}
                 onDownload={handleDownload}
@@ -672,9 +791,7 @@ export default function MyAppointments() {
 
         {!loading && !error && visible.length > 0 && (
           <p className="mt-8 text-sm text-petcare-heading/70">
-            {tab === "upcoming"
-              ? "Need another visit? Find a clinic and book a time that works for you."
-              : "You’re all caught up on your appointment history."}
+            Showing {visible.length} appointment{visible.length === 1 ? "" : "s"}.
           </p>
         )}
       </main>

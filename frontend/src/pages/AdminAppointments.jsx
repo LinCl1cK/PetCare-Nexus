@@ -138,9 +138,16 @@ function cancelledByLabel(value) {
 
 function matchesSearch(booking, term) {
   if (!term) return true;
-  return [booking.bookingId, booking.petName, booking.ownerName, booking.ownerEmail, booking.petvaxShareCode]
+  return [
+    booking.bookingId,
+    booking.petName,
+    booking.reason,
+    booking.ownerName,
+    booking.ownerEmail,
+    booking.petvaxShareCode,
+  ]
     .filter(Boolean)
-    .some((value) => value.toLowerCase().includes(term));
+    .some((value) => String(value).toLowerCase().includes(term));
 }
 
 /* ---------- small components ---------- */
