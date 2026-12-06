@@ -56,7 +56,7 @@ export default function App() {
           <Route path="/pets" element={<ProtectedRoute allowedRoles={OWNER}><MyPets /></ProtectedRoute>} />
           <Route path="/triage" element={<ProtectedRoute allowedRoles={OWNER}><TeleTriage /></ProtectedRoute>} />
           <Route path="/book/:clinicId" element={<ProtectedRoute allowedRoles={OWNER}><BookAppointment /></ProtectedRoute>} />
-          <Route path="/booking/return" element={<ProtectedRoute allowedRoles={OWNER}><BookingReturn /></ProtectedRoute>} />
+          <Route path="/bookings/:bookingId/return" element={<ProtectedRoute allowedRoles={OWNER}><BookingReturn /></ProtectedRoute>} />
           <Route path="/appointments" element={<ProtectedRoute allowedRoles={OWNER}><MyAppointments /></ProtectedRoute>} />
 
           {/* Clinic admin */}
