@@ -54,14 +54,12 @@ public class GeocodingClient {
     record PhotonGeometry(List<Double> coordinates) {}
 
     private final RestClient restClient;
-    private final ObjectMapper objectMapper;
+    private final ObjectMapper objectMapper = new ObjectMapper();
     private final String apiKey;
 
     public GeocodingClient(RestClient restClient,
-                           ObjectMapper objectMapper,
                            @Value("${GOOGLE_MAPS_SERVER_API_KEY:}") String apiKey) {
         this.restClient = restClient;
-        this.objectMapper = objectMapper;
         this.apiKey = apiKey;
     }
 
