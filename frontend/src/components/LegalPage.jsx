@@ -29,7 +29,7 @@ export default function LegalPage({ title, tagline, sections, sibling }) {
   }, [sections]);
 
   return (
-    <div className="flex min-h-screen flex-col bg-petcare-canvas text-petcare-heading">
+    <div className="flex flex-1 flex-col bg-petcare-canvas text-petcare-heading">
       <Navbar />
       <main id="top" className="mx-auto w-full max-w-7xl flex-1 px-4 pb-12 pt-8 md:px-8 md:pt-12">
         <p className="text-xs font-semibold uppercase tracking-wide text-petcare-secondary">2.38 / Legal</p>
@@ -122,9 +122,6 @@ export default function LegalPage({ title, tagline, sections, sibling }) {
         </div>
       </main>
 
-      <footer className="mx-auto w-full max-w-7xl px-4 pb-8 text-xs text-petcare-heading/60 md:px-8">
-        PetCare Nexus · Care for every step.
-      </footer>
     </div>
   );
 }

@@ -5,7 +5,6 @@ import {
   Navigate,
   Route,
   Routes,
-  useLocation,
   useNavigate,
 } from "react-router-dom";
 import { App as CapacitorApp } from "@capacitor/app";
@@ -156,45 +155,44 @@ function PageFallback() {
 }
 
 function AppRoutes() {
-  const { pathname } = useLocation();
-  const showFooter = pathname !== "/login";
-
   return (
-    <>
+    <div className="min-h-screen flex flex-col">
       <OfflineBanner />
-      <Suspense fallback={<PageFallback />}>
-        <Routes>
-          <Route path="/" element={<Navigate to="/clinics" replace />} />
-          <Route path="/clinics" element={<ProtectedRoute><ClinicLocator /></ProtectedRoute>} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/register" element={<Login />} />
+      <div className="flex-1 flex flex-col">
+        <Suspense fallback={<PageFallback />}>
+          <Routes>
+            <Route path="/" element={<Navigate to="/clinics" replace />} />
+            <Route path="/clinics" element={<ProtectedRoute><ClinicLocator /></ProtectedRoute>} />
+            <Route path="/login" element={<Login />} />
+            <Route path="/register" element={<Login />} />
 
-          {/* Pet owner */}
-          <Route path="/dashboard" element={<ProtectedRoute allowedRoles={OWNER}><Dashboard /></ProtectedRoute>} />
-          <Route path="/pets" element={<ProtectedRoute allowedRoles={OWNER}><MyPets /></ProtectedRoute>} />
-          <Route path="/triage" element={<ProtectedRoute allowedRoles={OWNER}><TeleTriage /></ProtectedRoute>} />
-          <Route path="/book/:clinicId" element={<ProtectedRoute allowedRoles={OWNER}><BookAppointment /></ProtectedRoute>} />
-          <Route path="/bookings/:bookingId/return" element={<BookingReturn />} />
-          <Route path="/appointments" element={<ProtectedRoute allowedRoles={OWNER}><MyAppointments /></ProtectedRoute>} />
+            {/* Pet owner */}
+            <Route path="/dashboard" element={<ProtectedRoute allowedRoles={OWNER}><Dashboard /></ProtectedRoute>} />
+            <Route path="/pets" element={<ProtectedRoute allowedRoles={OWNER}><MyPets /></ProtectedRoute>} />
+            <Route path="/triage" element={<ProtectedRoute allowedRoles={OWNER}><TeleTriage /></ProtectedRoute>} />
+            <Route path="/book/:clinicId" element={<ProtectedRoute allowedRoles={OWNER}><BookAppointment /></ProtectedRoute>} />
+            <Route path="/bookings/:bookingId/return" element={<BookingReturn />} />
+            <Route path="/appointments" element={<ProtectedRoute allowedRoles={OWNER}><MyAppointments /></ProtectedRoute>} />
 
-          {/* Clinic admin */}
-          <Route path="/admin/clinic/setup" element={<ProtectedRoute allowedRoles={ADMIN}><AdminClinicSetup /></ProtectedRoute>} />
-          <Route path="/admin/clinic/settings" element={<ProtectedRoute allowedRoles={ADMIN}><AdminClinicSettings /></ProtectedRoute>} />
-          <Route path="/admin/slots" element={<ProtectedRoute allowedRoles={ADMIN}><AdminSlots /></ProtectedRoute>} />
-          <Route path="/admin/appointments" element={<ProtectedRoute allowedRoles={ADMIN}><AdminAppointments /></ProtectedRoute>} />
+            {/* Clinic admin */}
+            <Route path="/admin/clinic/setup" element={<ProtectedRoute allowedRoles={ADMIN}><AdminClinicSetup /></ProtectedRoute>} />
+            <Route path="/admin/clinic/settings" element={<ProtectedRoute allowedRoles={ADMIN}><AdminClinicSettings /></ProtectedRoute>} />
+            <Route path="/admin/slots" element={<ProtectedRoute allowedRoles={ADMIN}><AdminSlots /></ProtectedRoute>} />
+            <Route path="/admin/appointments" element={<ProtectedRoute allowedRoles={ADMIN}><AdminAppointments /></ProtectedRoute>} />
 
-          {/* Sprint 8 */}
-          <Route path="/account" element={<ProtectedRoute allowedRoles={OWNER_OR_ADMIN}><AccountSettings /></ProtectedRoute>} />
-          <Route path="/help" element={<HelpSupport />} />
-          <Route path="/privacy" element={<LegalPrivacy />} />
-          <Route path="/terms" element={<LegalTerms />} />
-          <Route path="/session-expired" element={<SessionExpired />} />
+            {/* Sprint 8 */}
+            <Route path="/account" element={<ProtectedRoute allowedRoles={OWNER_OR_ADMIN}><AccountSettings /></ProtectedRoute>} />
+            <Route path="/help" element={<HelpSupport />} />
+            <Route path="/privacy" element={<LegalPrivacy />} />
+            <Route path="/terms" element={<LegalTerms />} />
+            <Route path="/session-expired" element={<SessionExpired />} />
 
-          <Route path="*" element={<NotFound />} />
-        </Routes>
-      </Suspense>
-      {showFooter && <Footer />}
-    </>
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </Suspense>
+      </div>
+      <Footer />
+    </div>
   );
 }
 

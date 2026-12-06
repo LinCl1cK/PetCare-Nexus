@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Link, Navigate, useLocation } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { sendPasswordResetEmail } from "firebase/auth";
 import { AlertCircle, Check, Loader2 } from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
@@ -12,6 +12,8 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function Login() {
   const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const registrationRole = searchParams.get("role");
   const {
     firebaseUser,
     role,
@@ -25,7 +27,9 @@ export default function Login() {
   } = useAuth();
 
   const [mode, setMode] = useState(() => (location.pathname === "/register" ? "register" : "signin"));
-  const [accountType, setAccountType] = useState("owner");
+  const [accountType, setAccountType] = useState(() =>
+    registrationRole === "clinic" ? "admin" : "owner"
+  );
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
@@ -37,6 +41,17 @@ export default function Login() {
   const [validationError, setValidationError] = useState(null);
   const [info, setInfo] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (location.pathname === "/register") {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Router URL changes select the registration form.
+      setMode("register");
+      setAccountType(registrationRole === "clinic" ? "admin" : "owner");
+    } else if (location.pathname === "/login") {
+      setMode("signin");
+      setAccountType("owner");
+    }
+  }, [location.key, location.pathname, registrationRole]);
 
   const isRegister = mode === "register";
   const isAdminTab = accountType === "admin";
@@ -199,7 +214,7 @@ export default function Login() {
   const labelClass = "text-sm font-medium text-petcare-heading";
 
   return (
-    <div className="flex min-h-screen flex-col bg-petcare-canvas text-petcare-heading">
+    <div className="flex flex-1 flex-col bg-petcare-canvas text-petcare-heading">
       <Navbar
         onLoginClick={() => switchMode("signin")}
         onRegisterClick={() => switchMode("register")}
@@ -546,9 +561,6 @@ export default function Login() {
             )}
           </div>
 
-          <p className="mt-8 text-center text-sm text-petcare-heading/60">
-            Trusted care, close to home.
-          </p>
         </div>
       </main>
     </div>

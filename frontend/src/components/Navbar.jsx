@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Link, NavLink, useLocation } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { ChevronDown, LogOut, Menu, PawPrint, X } from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
 
@@ -22,6 +22,13 @@ const ROLE_BADGE = {
   OWNER: "Pet Owner",
   CLINIC_ADMIN: "Clinic Admin",
 };
+
+const PUBLIC_COMPACT_HEADER_PATHS = new Set([
+  "/login",
+  "/register",
+  "/privacy",
+  "/terms",
+]);
 
 /**
  * Scroll-direction auto-hide. Returns [isVisible, setIsVisible].
@@ -71,17 +78,14 @@ function useAutoHide(pinned) {
   return [isVisible, setIsVisible];
 }
 
-/** Where the brand mark leads for the current visitor (never used on /login). */
+/** Where the brand mark leads for the current visitor. */
 function getBrandTarget(firebaseUser, role, clinicId) {
   if (!firebaseUser) return "/clinics";
   if (role === "CLINIC_ADMIN") return clinicId ? "/admin/appointments" : "/admin/clinic/setup";
   return "/dashboard";
 }
 
-/**
- * On /login the brand mark is a static, non-interactive <div> so clicking it can never
- * navigate (in particular, never to the Clinic Locator).
- */
+/** Compact public headers use a static brand mark with no clinic navigation. */
 function Brand({ to, isStatic = false }) {
   const content = (
     <>
@@ -122,7 +126,7 @@ function NavItem({ to, children, mobile = false, onClick, clinicAdmin = false })
   );
 }
 
-function PublicAction({ label, onClick, className }) {
+function PublicAction({ label, to, onClick, className }) {
   if (onClick) {
     return (
       <button type="button" onClick={onClick} className={className}>
@@ -131,7 +135,7 @@ function PublicAction({ label, onClick, className }) {
     );
   }
   return (
-    <Link to="/login" className={className}>
+    <Link to={to} className={className}>
       {label}
     </Link>
   );
@@ -258,6 +262,7 @@ function trapTab(event, container) {
 export default function Navbar({ onLoginClick, onRegisterClick }) {
   const { firebaseUser, role, clinicId, clinicName, logout } = useAuth();
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -320,6 +325,7 @@ export default function Navbar({ onLoginClick, onRegisterClick }) {
     setSigningOut(true);
     try {
       await logout();
+      navigate("/login", { replace: true });
     } catch {
       setSigningOut(false);
     }
@@ -330,7 +336,11 @@ export default function Navbar({ onLoginClick, onRegisterClick }) {
   const mobileWorkspaceItems =
     role === "CLINIC_ADMIN" ? [...getTopBarLinks(role, clinicId), ...workspaceItems] : workspaceItems;
   const workspaceLabel = role === "CLINIC_ADMIN" ? "Clinic workspace" : "Owner workspace";
-  const authPage = onLoginPage || (!firebaseUser && (onLoginClick || onRegisterClick));
+  const compactPublicPage = PUBLIC_COMPACT_HEADER_PATHS.has(pathname);
+  const authPage =
+    onLoginPage ||
+    (!firebaseUser &&
+      (compactPublicPage || onLoginClick || onRegisterClick));
   const closeMobileMenu = () => {
     setMobileOpen(false);
     mobileTriggerRef.current?.focus();
@@ -344,11 +354,16 @@ export default function Navbar({ onLoginClick, onRegisterClick }) {
     return (
       <header className={headerClass}>
         <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4 md:h-20 md:px-8">
-          {/* /login: static brand mark. Elsewhere (guest auth pages): back to the clinic locator. */}
-          <Brand to="/clinics" isStatic={onLoginPage} />
+          {/* /login: static brand mark. */}
+          <Brand to="/clinics" isStatic={onLoginPage || compactPublicPage} />
           <div className="ml-auto flex items-center gap-2 md:gap-4">
-            <PublicAction label="Log in" onClick={onLoginClick} className={LOGIN_CLASS} />
-            <PublicAction label="Register" onClick={onRegisterClick} className={REGISTER_CLASS} />
+            <PublicAction label="Log in" to="/login" onClick={onLoginClick} className={LOGIN_CLASS} />
+            <PublicAction
+              label="Register"
+              to="/register?role=owner"
+              onClick={onRegisterClick}
+              className={REGISTER_CLASS}
+            />
           </div>
         </div>
       </header>
@@ -364,8 +379,13 @@ export default function Navbar({ onLoginClick, onRegisterClick }) {
             <NavItem to="/clinics">Find a clinic</NavItem>
           </nav>
           <div className="ml-auto hidden items-center gap-2 md:flex md:gap-4">
-            <PublicAction label="Log in" onClick={onLoginClick} className={LOGIN_CLASS} />
-            <PublicAction label="Register" onClick={onRegisterClick} className={REGISTER_CLASS} />
+            <PublicAction label="Log in" to="/login" onClick={onLoginClick} className={LOGIN_CLASS} />
+            <PublicAction
+              label="Register"
+              to="/register?role=owner"
+              onClick={onRegisterClick}
+              className={REGISTER_CLASS}
+            />
           </div>
           <button
             ref={mobileTriggerRef}
@@ -412,8 +432,12 @@ export default function Navbar({ onLoginClick, onRegisterClick }) {
                   <NavItem to="/clinics" mobile onClick={closeMobileMenu}>
                     Find a clinic
                   </NavItem>
-                  <PublicAction label="Log in" className={`flex justify-center ${LOGIN_CLASS}`} />
-                  <PublicAction label="Register" className={`flex justify-center ${REGISTER_CLASS}`} />
+                  <PublicAction label="Log in" to="/login" className={`flex justify-center ${LOGIN_CLASS}`} />
+                  <PublicAction
+                    label="Register"
+                    to="/register?role=owner"
+                    className={`flex justify-center ${REGISTER_CLASS}`}
+                  />
                 </nav>
               </aside>
             </div>,
