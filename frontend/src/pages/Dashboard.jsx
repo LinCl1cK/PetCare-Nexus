@@ -20,6 +20,7 @@ import { getPets } from "../services/petApi";
 import { getTriageHistory } from "../services/triageApi";
 import { getOwnerBookings } from "../services/bookingApi";
 import { formatDate, formatTimeRange, manilaToday } from "../components/booking/bookingUtils";
+import { formatPeso } from "../components/clinic/clinicUtils";
 import { getApiError } from "../utils/apiErrors";
 import Navbar from "../components/Navbar";
 import PetAvatar from "../components/pets/PetAvatar";
@@ -27,11 +28,6 @@ import PetFormModal from "../components/pets/PetFormModal";
 import PetProfileModal from "../components/pets/PetProfileModal";
 import { formatAge } from "../components/pets/petUtils";
 import { formatTriageDate, symptomTitle } from "../components/triage/triageUtils";
-
-const SAMPLE_PAYMENTS = [
-  { id: "pay-1", label: "Milo · Consultation", meta: "5 Dec · GCash", amount: "₱650.00" },
-  { id: "pay-2", label: "Luna · Wellness", meta: "4 Dec · Card", amount: "₱450.00" },
-];
 
 const TRIAGE_STYLES = {
   URGENT: { icon: Clock, className: "bg-amber-100 text-amber-700" },
@@ -47,6 +43,42 @@ function greetingForHour(hour) {
 
 function pad(count) {
   return String(count).padStart(2, "0");
+}
+
+function isPaymentHistoryBooking(booking) {
+  const status = String(booking.status || "").toUpperCase();
+  const paymentStatus = String(booking.paymentStatus || "").toUpperCase();
+  if (status === "HELD" || status === "EXPIRED") return false;
+  if (status === "CANCELLED" && paymentStatus !== "PAID") return false;
+  return paymentStatus === "PAID" || status === "CONFIRMED" || status === "COMPLETED";
+}
+
+function paymentDateValue(booking) {
+  return [booking.paidAt, booking.updatedAt, booking.slotDate, booking.createdAt].find((value) => {
+    return value && Number.isFinite(Date.parse(value));
+  });
+}
+
+function paymentTimestamp(booking) {
+  const value = paymentDateValue(booking);
+  return value ? Date.parse(value) : 0;
+}
+
+function formatPaymentDate(booking) {
+  const value = paymentDateValue(booking);
+  if (!value) return "Date unavailable";
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    timeZone: "Asia/Manila",
+  }).format(new Date(value));
+}
+
+function formatPaymentAmount(booking) {
+  const amount = booking.amountCentavos != null
+    ? Number(booking.amountCentavos) / 100
+    : Number(booking.consultationFee);
+  return formatPeso(amount);
 }
 
 function TriageBadge({ level }) {
@@ -290,6 +322,10 @@ export default function Dashboard() {
         (a.slotStartTime || "").localeCompare(b.slotStartTime || ""),
     )
     .slice(0, 3);
+  const paymentHistory = appointments
+    .filter(isPaymentHistoryBooking)
+    .sort((a, b) => paymentTimestamp(b) - paymentTimestamp(a))
+    .slice(0, 5);
 
   return (
     <div className="min-h-screen bg-petcare-canvas text-petcare-heading">
@@ -636,18 +672,37 @@ export default function Dashboard() {
               <span id="payments-heading">Payment history</span>
             </SectionHeading>
             <div className="divide-y divide-petcare-border rounded-xl border border-petcare-border bg-petcare-card">
-              {SAMPLE_PAYMENTS.map((payment) => (
-                <div key={payment.id} className="flex items-start gap-3 px-5 py-4">
+              {appointmentsStatus === "loading" && (
+                <p role="status" className="px-5 py-6 text-center text-sm text-petcare-heading/70">
+                  Loading payment history...
+                </p>
+              )}
+              {appointmentsStatus === "error" && (
+                <p role="alert" className="px-5 py-6 text-center text-sm text-red-700">
+                  Payment history is unavailable.
+                </p>
+              )}
+              {appointmentsStatus === "ready" && paymentHistory.length === 0 && (
+                <p className="px-5 py-6 text-center text-sm text-petcare-heading/70">
+                  No completed payments yet
+                </p>
+              )}
+              {appointmentsStatus === "ready" && paymentHistory.map((booking) => (
+                <div key={booking.bookingId} className="flex items-start gap-3 px-5 py-4">
                   <CreditCard
                     className="mt-0.5 h-5 w-5 shrink-0 text-petcare-secondary"
                     aria-hidden="true"
                   />
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium text-petcare-heading">{payment.label}</p>
-                    <p className="mt-1 text-xs text-petcare-heading/60">{payment.meta}</p>
+                    <p className="text-sm font-medium text-petcare-heading">
+                      {booking.petName?.trim() || "Your pet"} · {booking.reason?.trim() || "Consultation"}
+                    </p>
+                    <p className="mt-1 text-xs text-petcare-heading/60">
+                      {formatPaymentDate(booking)} · {booking.paymentProvider?.trim() || (booking.paymentStatus === "PAID" ? "Maya" : "Payment")}
+                    </p>
                   </div>
                   <div className="text-right">
-                    <p className="text-sm font-semibold text-petcare-heading">{payment.amount}</p>
+                    <p className="text-sm font-semibold text-petcare-heading">{formatPaymentAmount(booking)}</p>
                     <p className="mt-1 text-xs font-medium text-emerald-700">Paid</p>
                   </div>
                 </div>
