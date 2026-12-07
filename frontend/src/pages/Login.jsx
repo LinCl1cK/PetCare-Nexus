@@ -7,6 +7,7 @@ import { auth } from "../services/firebase";
 import { validateInviteCode } from "../services/adminClinicApi";
 import { getApiError } from "../utils/apiErrors";
 import Navbar from "../components/Navbar";
+import darkBrandLogo from "../assets/dark-brand-logo.svg";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -223,6 +224,11 @@ export default function Login() {
       <main className="flex-1 px-4 pb-12 pt-8 md:pt-20">
         <div className="mx-auto w-full max-w-[480px]">
           <div className="rounded-xl border border-petcare-border bg-petcare-card p-8 shadow-sm">
+            <img
+              src={darkBrandLogo}
+              alt="PetCare Nexus"
+              className="mb-6 h-12 w-auto shrink-0 object-contain sm:h-14"
+            />
             <h1 className="text-3xl font-bold tracking-tight text-petcare-heading">
               {isRegister ? "Create your account" : "Welcome back"}
             </h1>

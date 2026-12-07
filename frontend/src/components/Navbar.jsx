@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { ChevronDown, LogOut, Menu, PawPrint, X } from "lucide-react";
+import { ChevronDown, LogOut, Menu, X } from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
+import lightBrandLogo from "../assets/light-brand-logo.svg";
 
 const PIN_OFFSET = 64; // header is always shown within this many px of the page top
 const SCROLL_DELTA = 6; // ignore tiny scroll jitters
@@ -88,10 +89,11 @@ function getBrandTarget(firebaseUser, role, clinicId) {
 /** Compact public headers use a static brand mark with no clinic navigation. */
 function Brand({ to, isStatic = false }) {
   const content = (
-    <>
-      <PawPrint className="h-5 w-5" aria-hidden="true" />
-      <span className="text-lg font-semibold tracking-tight md:text-xl">PetCare Nexus</span>
-    </>
+    <img
+      src={lightBrandLogo}
+      alt="PetCare Nexus"
+      className="h-9 w-auto shrink-0 object-contain sm:h-10"
+    />
   );
   if (isStatic) {
     return <div className="flex items-center gap-3 rounded-lg text-white">{content}</div>;

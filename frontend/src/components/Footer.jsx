@@ -1,5 +1,7 @@
 import { Link } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
+import darkBrandLogo from "../assets/dark-brand-logo.svg";
+import lightBrandLogo from "../assets/light-brand-logo.svg";
 
 /* -------------------------------------------------------------------------- */
 /* Routes — single place to fix if any path differs from App.jsx              */
@@ -43,24 +45,6 @@ const focusRing =
 /* -------------------------------------------------------------------------- */
 /* Shared bits                                                                */
 /* -------------------------------------------------------------------------- */
-function PawIcon({ className = "h-5 w-5" }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="currentColor"
-      className={className}
-      aria-hidden="true"
-      focusable="false"
-    >
-      <ellipse cx="5.2" cy="11" rx="2" ry="2.6" />
-      <ellipse cx="9.2" cy="6.4" rx="2.1" ry="2.8" />
-      <ellipse cx="14.8" cy="6.4" rx="2.1" ry="2.8" />
-      <ellipse cx="18.8" cy="11" rx="2" ry="2.6" />
-      <path d="M12 11.2c-3.1 0-6 3.3-6 6 0 1.9 1.4 2.9 3 2.9 1 0 1.9-.5 3-.5s2 .5 3 .5c1.6 0 3-1 3-2.9 0-2.7-2.9-6-6-6z" />
-    </svg>
-  );
-}
-
 function LegalBar({ tone }) {
   const isDark = tone === "dark";
   return (
@@ -108,11 +92,13 @@ function LightLink({ to, children, className = "" }) {
   );
 }
 
-function LightLogoBadge() {
+function LightLogo() {
   return (
-    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#144536] text-white">
-      <PawIcon className="h-4 w-4" />
-    </span>
+    <img
+      src={darkBrandLogo}
+      alt="PetCare Nexus"
+      className="h-9 w-auto shrink-0 object-contain sm:h-10"
+    />
   );
 }
 
@@ -126,12 +112,7 @@ function ClinicAdminFooter() {
         {/* Top row */}
         <div className="flex items-start justify-between gap-4 md:items-center">
           <div className="flex flex-col md:flex-row md:items-center md:gap-3">
-            <div className="flex items-center gap-2">
-              <LightLogoBadge />
-              <span className="text-sm font-semibold text-[#144536]">
-                PetCare Nexus
-              </span>
-            </div>
+            <LightLogo />
             <span className="mt-1 text-sm text-[#144536]/60 md:mt-0">
               Clinic workspace
             </span>
@@ -196,14 +177,7 @@ function PetOwnerFooter() {
       <div className="mx-auto max-w-7xl px-4 py-8 md:px-8">
         <div className="flex flex-col gap-6 md:flex-row md:justify-between">
           <div>
-            <div className="flex items-center gap-2.5">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#144536] text-white">
-                <PawIcon className="h-[18px] w-[18px]" />
-              </span>
-              <span className="text-xl font-semibold text-[#144536]">
-                PetCare Nexus
-              </span>
-            </div>
+            <LightLogo />
             <p className="mt-2 text-sm text-[#144536]/60">Owner workspace</p>
           </div>
 
@@ -270,8 +244,11 @@ function PublicFooter() {
           {/* Brand */}
           <div className="md:col-span-3 lg:col-span-1">
             <div className="flex items-center gap-2.5">
-              <PawIcon className="h-5 w-5 text-white" />
-              <span className="text-xl font-semibold">PetCare Nexus</span>
+              <img
+                src={lightBrandLogo}
+                alt="PetCare Nexus"
+                className="h-10 w-auto shrink-0 object-contain sm:h-11"
+              />
             </div>
             <p className="mt-3 text-sm text-white/80">
               Find trusted veterinary care near you.
