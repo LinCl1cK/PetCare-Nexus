@@ -122,3 +122,19 @@ cd backend && ./mvnw clean package -DskipTests
 docker build -t petcare-nexus-api backend      # if Docker is installed
 cd ../frontend && npm run build && npm run lint
 ```
+
+## Desktop & Mobile builds
+
+Requires Rust (`rustup`) and Visual Studio C++ Build Tools for Windows desktop builds, or Android Studio / Android SDK for mobile builds.
+
+```bash
+cd frontend
+npm run build
+
+# Windows Desktop (dev or installer build)
+npx tauri dev
+npx tauri build
+
+# Android Mobile (sync web assets and open in Android Studio)
+npx cap sync android
+npx cap open android
